@@ -11,6 +11,12 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 按 chunk_id 或 locator 读取会话文档正文。
+ *
+ * <p>读取预算由 agent.document-read-max-chars 限制；即使模型请求更大范围，
+ * 也只会得到截断片段和明确标记，完整解析产物仍保留在文档索引中。</p>
+ */
 @Component
 public class DocumentReadTool implements AgentTool {
     private final SessionDocumentService documentService;

@@ -3,7 +3,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { userApi } from '../api/user'
 import { formatApiError } from '../api/errors'
 import AuthLayout from '../components/AuthLayout'
-import { IconAlert, IconEye, IconEyeOff } from '../components/Icons'
+import {
+  IconAlert,
+  IconEye,
+  IconEyeOff,
+  IconShield,
+  IconUser,
+} from '../components/Icons'
 
 export default function Register() {
   const [username, setUsername] = useState('')
@@ -12,6 +18,9 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [nickname, setNickname] = useState('')
+  const [accountType, setAccountType] = useState('USER')
+  const [adminRegistrationKey, setAdminRegistrationKey] = useState('')
+  const [showAdminKey, setShowAdminKey] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -30,10 +39,21 @@ export default function Register() {
       return
     }
 
+    if (accountType === 'ADMIN' && !adminRegistrationKey.trim()) {
+      setError('管理员注册需要填写管理员注册密钥')
+      return
+    }
+
     setLoading(true)
 
     try {
-      const res = await userApi.register(username, password, nickname)
+      const res = await userApi.register(
+        username,
+        password,
+        nickname,
+        accountType,
+        adminRegistrationKey
+      )
       if (res.data.code === 200) {
         navigate('/login')
       } else {
@@ -51,7 +71,7 @@ export default function Register() {
       <header className="auth-form-head">
         <p className="eyebrow">CREATE / ACCOUNT</p>
         <h1>创建账号</h1>
-        <p>注册后即可进入查询工作台，保存数据源与会话记录。</p>
+        <p>普通用户注册后即可进入查询工作台；管理员注册需要服务端密钥认证。</p>
       </header>
 
       {error && (
@@ -62,6 +82,75 @@ export default function Register() {
       )}
 
       <form className="auth-form" onSubmit={handleSubmit}>
+        <fieldset className="account-type-field">
+          <legend>账号身份</legend>
+          <div className="account-type-options">
+            <label className={accountType === 'USER' ? 'active' : ''}>
+              <input
+                type="radio"
+                name="account-type"
+                value="USER"
+                checked={accountType === 'USER'}
+                onChange={() => {
+                  setAccountType('USER')
+                  setAdminRegistrationKey('')
+                }}
+              />
+              <span className="account-type-icon"><IconUser size={18} /></span>
+              <span>
+                <strong>普通用户</strong>
+                <small>提交反馈，使用查询工作台</small>
+              </span>
+            </label>
+            <label className={accountType === 'ADMIN' ? 'active' : ''}>
+              <input
+                type="radio"
+                name="account-type"
+                value="ADMIN"
+                checked={accountType === 'ADMIN'}
+                onChange={() => setAccountType('ADMIN')}
+              />
+              <span className="account-type-icon"><IconShield size={18} /></span>
+              <span>
+                <strong>管理员</strong>
+                <small>查看并处理用户反馈</small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        {accountType === 'ADMIN' && (
+          <div className="field admin-registration-key">
+            <label htmlFor="register-admin-key">管理员注册密钥</label>
+            <div className="password-input-wrap">
+              <input
+                id="register-admin-key"
+                className="input password-input"
+                type={showAdminKey ? 'text' : 'password'}
+                value={adminRegistrationKey}
+                onChange={(event) => setAdminRegistrationKey(event.target.value)}
+                placeholder="输入服务端配置的管理员密钥"
+                autoComplete="off"
+                spellCheck={false}
+                required
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowAdminKey((visible) => !visible)}
+                aria-label={showAdminKey ? '隐藏管理员密钥' : '显示管理员密钥'}
+                aria-controls="register-admin-key"
+                aria-pressed={showAdminKey}
+              >
+                {showAdminKey
+                  ? <IconEye size={18} />
+                  : <IconEyeOff size={18} />}
+              </button>
+            </div>
+            <small>密钥仅提交给后端校验，不会保存在浏览器或账号资料中。</small>
+          </div>
+        )}
+
         <div className="field">
           <label htmlFor="register-username">用户名</label>
           <input

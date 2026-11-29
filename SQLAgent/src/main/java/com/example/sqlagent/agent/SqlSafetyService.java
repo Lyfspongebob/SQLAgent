@@ -19,6 +19,13 @@ import java.time.temporal.TemporalAccessor;
 import java.util.*;
 import java.util.regex.Pattern;
 
+/**
+ * SQL 安全与只读执行的最终防线。
+ *
+ * <p>工具层允许模型“生成”任意 SQL，但真正执行前必须经过这里：
+ * AST 判断语句类型、正则拦截危险 SELECT 构造、限制单语句、超时、行数和单元格长度。
+ * 这是模型输出与用户数据库之间最重要的安全边界。</p>
+ */
 @Service
 public class SqlSafetyService {
     private static final Pattern FORBIDDEN_SELECT_CONSTRUCT = Pattern.compile(
@@ -47,6 +54,8 @@ public class SqlSafetyService {
     }
 
     public SqlAnalysis analyze(String rawSql) {
+        // clean 只处理输入文本，不执行 SQL；随后使用 JSqlParser AST 判断真实语句类型，
+        // 避免仅靠字符串前缀判断导致多语句或注释绕过。
         String sql = clean(rawSql);
         if (sql.isBlank()) {
             throw validation("SQL 不能为空");
@@ -105,6 +114,7 @@ public class SqlSafetyService {
             DataSourceConfig config,
             String rawSql
     ) {
+        // 执行时再次 analyze，不能信任模型“曾经校验过”的声明。
         SqlAnalysis analysis = analyze(rawSql);
         if (!analysis.executable()) {
             throw validation(analysis.reason());

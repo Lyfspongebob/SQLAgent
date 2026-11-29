@@ -249,3 +249,147 @@ export function IconSparkles({ size = 18, ...props }) {
     </Svg>
   )
 }
+
+export function IconMore({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" />
+    </Svg>
+  )
+}
+
+export function IconPin({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M12 17v5" />
+      <path d="M9 3h6l-1 7 4 3v2H6v-2l4-3z" />
+    </Svg>
+  )
+}
+
+export function IconShare({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
+      <polyline points="16 6 12 2 8 6" />
+      <line x1="12" y1="2" x2="12" y2="15" />
+    </Svg>
+  )
+}
+
+export function IconSettings({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-3v-.09A1.7 1.7 0 0 0 10.68 19a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 15.34 1.7 1.7 0 0 0 5.46 14H5.38v-3h.09A1.7 1.7 0 0 0 7 9.97a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0 0 10.66 6.3 1.7 1.7 0 0 0 11.69 4.74V4.65h3v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88 1.7 1.7 0 0 0 1.56 1.03h.09v3h-.09A1.7 1.7 0 0 0 19.4 15z" />
+    </Svg>
+  )
+}
+
+export function IconHelpCircle({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.7 9a2.5 2.5 0 1 1 3.4 2.3c-.75.31-1.1.8-1.1 1.7" />
+      <line x1="12" y1="17" x2="12.01" y2="17" />
+    </Svg>
+  )
+}
+
+export function IconLogout({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M10 17l5-5-5-5" />
+      <path d="M15 12H3" />
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+    </Svg>
+  )
+}
+
+export function IconUser({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </Svg>
+  )
+}
+
+export function IconDownload({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M12 3v12" />
+      <polyline points="7 10 12 15 17 10" />
+      <path d="M4 19v2h16v-2" />
+    </Svg>
+  )
+}
+
+export function IconShield({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <polyline points="9 12 11 14 15 10" />
+    </Svg>
+  )
+}
+
+export function IconListChecks({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <polyline points="3 6 4.5 7.5 7 5" />
+      <polyline points="3 12 4.5 13.5 7 11" />
+      <polyline points="3 18 4.5 19.5 7 17" />
+      <line x1="10" y1="6" x2="21" y2="6" />
+      <line x1="10" y1="12" x2="21" y2="12" />
+      <line x1="10" y1="18" x2="21" y2="18" />
+    </Svg>
+  )
+}
+
+export function IconChevronRight({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <polyline points="9 18 15 12 9 6" />
+    </Svg>
+  )
+}
+
+export function IconChevronDown({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <polyline points="6 9 12 15 18 9" />
+    </Svg>
+  )
+}
+
+export function IconLock({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <rect x="4" y="10" width="16" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+    </Svg>
+  )
+}
+
+export function IconExternalLink({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <path d="M14 3h7v7" />
+      <path d="M10 14 21 3" />
+      <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
+    </Svg>
+  )
+}
+
+export function IconMonitor({ size = 18, ...props }) {
+  return (
+    <Svg size={size} {...props}>
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="M8 21h8" />
+      <path d="M12 17v4" />
+    </Svg>
+  )
+}

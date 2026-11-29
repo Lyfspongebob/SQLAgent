@@ -1,7 +1,7 @@
 package com.example.sqlagent.chat;
 
 import cn.dev33.satoken.stp.StpUtil;
-import com.example.sqlagent.agent.AgentRunner;
+import com.example.sqlagent.agent.AgentRuntimeService;
 import com.example.sqlagent.attachment.AttachmentService;
 import com.example.sqlagent.attachment.ChatAttachment;
 import com.example.sqlagent.dto.AgentStepResponse;
@@ -37,7 +37,7 @@ public class ChatService {
     private ChatSessionRepository chatSessionRepository;
 
     @Autowired
-    private AgentRunner agentRunner;
+    private AgentRuntimeService agentRuntimeService;
 
     @Autowired
     private ChatResultCodec chatResultCodec;
@@ -61,6 +61,7 @@ public class ChatService {
             ChatRequest request,
             Consumer<AgentStepResponse> stepListener
     ) {
+        // 第一段：验证会话和请求，并把附件加载成“当前消息投影”。
         requireOwnedSession(userId, request.getSessionId());
 
         String message = request.getMessage() == null
@@ -98,25 +99,8 @@ public class ChatService {
                         request.getSessionId(),
                         attachmentIds
                 );
-        List<String> conversationHistory = recentConversation(
-                userId,
-                request.getSessionId()
-        );
-
-        // 先处理消息（调用 SQL Agent 或 AI），避免 JPA 连接被 OSIV 占用
-        ChatResponse response = agentRunner.run(
-                userId,
-                request.getSessionId(),
-                prompt,
-                Boolean.TRUE.equals(request.getUseKnowledgeBase()),
-                Boolean.TRUE.equals(request.getUseSqlAgent()),
-                request.getDataSourceConfigId(),
-                attachments.payloads(),
-                conversationHistory,
-                stepListener
-        );
-
-        // 保存用户消息
+        // 第二段：先保存用户消息与附件，使 Agent Run 的 user_message_id、
+        // 当前消息排除逻辑和失败审计都有稳定依据。
         ChatMessage userMessage = new ChatMessage();
         userMessage.setUserId(userId);
         userMessage.setSessionId(request.getSessionId());
@@ -145,7 +129,20 @@ public class ChatService {
             });
         }
 
-        // 保存 AI 回复
+        // 第三段：AgentRuntime 负责历史摘要、工具循环、上下文快照和 token 统计。
+        ChatResponse response = agentRuntimeService.run(
+                userId,
+                request.getSessionId(),
+                userMessage.getId(),
+                prompt,
+                Boolean.TRUE.equals(request.getUseKnowledgeBase()),
+                Boolean.TRUE.equals(request.getUseSqlAgent()),
+                request.getDataSourceConfigId(),
+                attachments.payloads(),
+                stepListener
+        );
+
+        // 第四段：保存最终回答，并回填 agentRunId/contextVersion，形成消息到 Run 的可追踪链路。
         ChatMessage assistantMessage = new ChatMessage();
         assistantMessage.setUserId(userId);
         assistantMessage.setSessionId(request.getSessionId());
@@ -158,7 +155,30 @@ public class ChatService {
         assistantMessage.setAgentTrace(serializeAgentSteps(
                 response.getAgentSteps()
         ));
-        chatMessageRepository.save(assistantMessage);
+        if (response.getAgentExecution() != null) {
+            assistantMessage.setAgentRunId(
+                    response.getAgentExecution().getRunId()
+            );
+            assistantMessage.setAgentContextVersion(
+                    response.getAgentExecution().getContextVersion()
+            );
+        }
+        assistantMessage = chatMessageRepository.save(assistantMessage);
+        if (response.getAgentExecution() != null) {
+            try {
+                agentRuntimeService.attachAssistantMessage(
+                        response.getAgentExecution().getRunId(),
+                        assistantMessage.getId()
+                );
+            } catch (RuntimeException exception) {
+                log.warn(
+                        "Agent Run 关联助手消息失败，聊天内容已保存: runId={}, messageId={}",
+                        response.getAgentExecution().getRunId(),
+                        assistantMessage.getId(),
+                        exception
+                );
+            }
+        }
 
         // 更新会话的更新时间
         chatSessionRepository.findById(request.getSessionId()).ifPresent(session -> {
@@ -174,6 +194,13 @@ public class ChatService {
      */
     public List<ChatMessageResponse> getSessionHistory(Long sessionId) {
         long userId = StpUtil.getLoginIdAsLong();
+        return getSessionHistoryForUser(userId, sessionId);
+    }
+
+    public List<ChatMessageResponse> getSessionHistoryForUser(
+            long userId,
+            Long sessionId
+    ) {
         requireOwnedSession(userId, sessionId);
 
         List<ChatMessage> messages = chatMessageRepository
@@ -216,6 +243,8 @@ public class ChatService {
                 .fromKnowledgeBase(message.getFromKnowledgeBase())
                 .attachments(attachments)
                 .agentSteps(deserializeAgentSteps(message.getAgentTrace()))
+                .agentRunId(message.getAgentRunId())
+                .agentContextVersion(message.getAgentContextVersion())
                 .createTime(message.getCreateTime())
                 .build();
     }
@@ -281,36 +310,4 @@ public class ChatService {
         return "新对话";
     }
 
-    private List<String> recentConversation(long userId, Long sessionId) {
-        List<ChatMessage> messages = chatMessageRepository
-                .findByUserIdAndSessionIdOrderByCreateTimeAsc(userId, sessionId);
-        int start = Math.max(0, messages.size() - 8);
-        return messages.subList(start, messages.size()).stream()
-                .map(message -> {
-                    String content = Objects.requireNonNullElse(
-                            message.getContent(),
-                            ""
-                    ).replaceAll("\\s+", " ").trim();
-                    if (content.length() > 1_000) {
-                        content = content.substring(0, 1_000) + "...";
-                    }
-                    String sql = message.getSqlGenerated() == null
-                            ? ""
-                            : " [曾生成SQL: "
-                            + message.getSqlGenerated()
-                                    .replaceAll("\\s+", " ")
-                                    .substring(
-                                            0,
-                                            Math.min(
-                                                    300,
-                                                    message.getSqlGenerated()
-                                                            .replaceAll("\\s+", " ")
-                                                            .length()
-                                            )
-                                    )
-                            + "]";
-                    return message.getRole() + ": " + content + sql;
-                })
-                .toList();
-    }
 }

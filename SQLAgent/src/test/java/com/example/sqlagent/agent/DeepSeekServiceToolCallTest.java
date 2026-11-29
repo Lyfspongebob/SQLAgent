@@ -49,7 +49,12 @@ class DeepSeekServiceToolCallTest {
                         }
                       }]
                     }
-                  }]
+                  }],
+                  "usage": {
+                    "prompt_tokens": 88,
+                    "completion_tokens": 12,
+                    "total_tokens": 100
+                  }
                 }
                 """);
 
@@ -75,6 +80,9 @@ class DeepSeekServiceToolCallTest {
                 "inspect_database_schema",
                 completion.toolCalls().get(0).name()
         );
+        assertEquals(88, completion.usage().promptTokens());
+        assertEquals(12, completion.usage().completionTokens());
+        assertEquals(100, completion.usage().totalTokens());
 
         @SuppressWarnings("unchecked")
         org.mockito.ArgumentCaptor<HttpEntity<String>> captor =
@@ -86,6 +94,7 @@ class DeepSeekServiceToolCallTest {
         );
         JsonNode request = objectMapper.readTree(captor.getValue().getBody());
         assertTrue(request.path("tools").isArray());
+        assertEquals(4096, request.path("max_tokens").asInt());
         assertEquals(
                 "inspect_database_schema",
                 request.path("tools").path(0)

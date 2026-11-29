@@ -11,6 +11,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
+/**
+ * 受控数据库执行工具。
+ *
+ * <p>安全检查分两层：模型应先调用 ValidateSqlTool 判断类型；
+ * 真正执行时 SqlSafetyService 仍会重新解析并拒绝非单条 SELECT。
+ * 模型给出的 SQL 永远不能直接绕过这一层执行。</p>
+ */
 @Component
 public class ExecuteReadonlySqlTool implements AgentTool {
     private final DataSourceConfigRepository configRepository;
@@ -58,6 +65,7 @@ public class ExecuteReadonlySqlTool implements AgentTool {
             AgentToolContext context,
             JsonNode arguments
     ) {
+        // 数据源归属由当前用户和本轮数据源 ID 共同决定，防止模型传入他人数据源。
         if (context.dataSourceConfigId() == null) {
             return AgentToolResult.failure(
                     "{\"error\":\"没有选择数据源\"}",
@@ -103,9 +111,6 @@ public class ExecuteReadonlySqlTool implements AgentTool {
             context.state().setSqlResults(execution.rows());
             context.state().setSqlExecutionSuccess(true);
             context.state().setSqlErrorMessage(null);
-            context.state().setLastValidatedSql(execution.sql());
-            context.state().setLastStatementType("Select");
-            context.state().setReadOnly(true);
 
             return AgentToolResult.success(
                     objectMapper.writeValueAsString(result),

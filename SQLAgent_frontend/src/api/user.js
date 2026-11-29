@@ -35,14 +35,29 @@ export const userApi = {
   login(username, password) {
     return api.post('/users/login', { username, password })
   },
-  register(username, password, nickname) {
-    return api.post('/users/register', { username, password, nickname })
+  register(
+    username,
+    password,
+    nickname,
+    accountType = 'USER',
+    adminRegistrationKey = ''
+  ) {
+    return api.post('/users/register', {
+      username,
+      password,
+      nickname,
+      accountType,
+      adminRegistrationKey
+    })
   },
   logout() {
     return api.post('/users/logout')
   },
   getCurrentUser() {
     return api.get('/users/me')
+  },
+  updateCurrentUser(username, nickname) {
+    return api.put('/users/me', { username, nickname })
   }
 }
 

@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -20,6 +21,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 @RestController
 @RequestMapping("/api/chat")
@@ -34,6 +37,9 @@ public class ChatController {
     @Autowired
     @Qualifier("agentExecutor")
     private Executor agentExecutor;
+
+    @Autowired
+    private ConversationExportService conversationExportService;
 
     @PostMapping("/send")
     public ResponseEntity<ApiResponse<ChatResponse>> sendMessage(
@@ -72,6 +78,22 @@ public class ChatController {
             @PathVariable Long sessionId) {
         List<ChatMessageResponse> messages = chatService.getSessionHistory(sessionId);
         return ResponseEntity.ok(ApiResponse.success(messages));
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> exportHistory() {
+        long userId = StpUtil.getLoginIdAsLong();
+        byte[] content = conversationExportService.export(userId);
+        String timestamp = LocalDateTime.now()
+                .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        return ResponseEntity.ok()
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"sql-agent-history-"
+                                + timestamp + ".json\""
+                )
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(content);
     }
 
     private void sendEvent(SseEmitter emitter, String name, Object payload) {

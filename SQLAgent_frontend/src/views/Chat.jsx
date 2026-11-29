@@ -1,12 +1,18 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useMemo } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import ReactMarkdown from 'react-markdown'
 import { chatApi } from '../api/chat'
 import { attachmentApi } from '../api/attachment'
 import { datasourceApi } from '../api/datasource'
+import { userApi } from '../api/user'
 import { formatApiError } from '../api/errors'
 import ThemeToggle from '../components/ThemeToggle'
-import CodeBlock, { CopyButton } from '../components/CodeBlock'
+import { CopyButton } from '../components/CodeBlock'
+import Dialog from '../components/Dialog'
+import FeedbackDialog from '../components/FeedbackDialog'
+import MarkdownContent from '../components/MarkdownContent'
+import SessionActionMenu from '../components/SessionActionMenu'
+import SettingsDialog from '../components/SettingsDialog'
+import ShareDialog from '../components/ShareDialog'
 import { normalizeChatMessage } from '../utils/chatMessage'
 import {
   Logo,
@@ -20,6 +26,14 @@ import {
   IconPaperclip,
   IconImage,
   IconFileText,
+  IconMore,
+  IconPin,
+  IconListChecks,
+  IconSettings,
+  IconHelpCircle,
+  IconLogout,
+  IconCheck,
+  IconTrash,
 } from '../components/Icons'
 
 const QUERY_EXAMPLES = [
@@ -197,6 +211,51 @@ function AgentWorkflow({ steps, live = false }) {
   )
 }
 
+function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem('user') || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function startOfDay(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+function groupSessions(sessions) {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const groups = new Map([
+    ['pinned', { id: 'pinned', label: '置顶', sessions: [] }],
+    ['today', { id: 'today', label: '今天', sessions: [] }],
+    ['yesterday', { id: 'yesterday', label: '昨天', sessions: [] }],
+    ['week', { id: 'week', label: '7 天内', sessions: [] }],
+    ['older', { id: 'older', label: '更早', sessions: [] }],
+  ])
+
+  sessions.forEach((session) => {
+    if (session.pinned) {
+      groups.get('pinned').sessions.push(session)
+      return
+    }
+    const day = startOfDay(session.updateTime || session.createTime)
+    if (!day) {
+      groups.get('older').sessions.push(session)
+      return
+    }
+    const dayDifference = Math.floor((today - day) / 86_400_000)
+    if (dayDifference <= 0) groups.get('today').sessions.push(session)
+    else if (dayDifference === 1) groups.get('yesterday').sessions.push(session)
+    else if (dayDifference <= 7) groups.get('week').sessions.push(session)
+    else groups.get('older').sessions.push(session)
+  })
+
+  return Array.from(groups.values()).filter((group) => group.sessions.length > 0)
+}
+
 export default function Chat() {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
@@ -215,13 +274,30 @@ export default function Chat() {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
   const [historyReloadKey, setHistoryReloadKey] = useState(0)
+  const [user, setUser] = useState(readStoredUser)
+  const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
+  const [sessionMenu, setSessionMenu] = useState(null)
+  const [isSelectingSessions, setIsSelectingSessions] = useState(false)
+  const [selectedSessionIds, setSelectedSessionIds] = useState(() => new Set())
+  const [renameSession, setRenameSession] = useState(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [renameError, setRenameError] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
+  const [shareSession, setShareSession] = useState(null)
+  const [toast, setToast] = useState(null)
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
   const fileInputRef = useRef(null)
   const historyRequestRef = useRef(0)
+  const userMenuRef = useRef(null)
+  const toastTimerRef = useRef(null)
   const navigate = useNavigate()
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const activeDataSource = dataSources.find(
     (dataSource) => String(dataSource.id) === String(selectedDataSource)
   )
@@ -235,10 +311,84 @@ export default function Chat() {
   const readyAttachments = pendingAttachments.filter(
     (attachment) => attachment.status === 'ready' && attachment.id
   )
+  const sessionGroups = useMemo(() => groupSessions(sessions), [sessions])
+  const selectedSessions = useMemo(
+    () => sessions.filter((session) => selectedSessionIds.has(session.id)),
+    [sessions, selectedSessionIds]
+  )
+  const allSessionsSelected = sessions.length > 0 &&
+    sessions.every((session) => selectedSessionIds.has(session.id))
+  const selectedAllPinned = selectedSessions.length > 0 &&
+    selectedSessions.every((session) => session.pinned)
 
   useEffect(() => {
     loadSessions()
     loadDataSources()
+    userApi.getCurrentUser()
+      .then((response) => {
+        if (response.data.code === 200 && response.data.data) {
+          setUser(response.data.data)
+          localStorage.setItem('user', JSON.stringify(response.data.data))
+        }
+      })
+      .catch(() => {
+        // 页面级鉴权由 PrivateRoute 处理，资料同步失败不阻塞查询。
+      })
+  }, [])
+
+  useEffect(() => {
+    if (user.role !== 'ADMIN') {
+      setPendingFeedbackCount(0)
+      return undefined
+    }
+
+    let cancelled = false
+    const loadPendingFeedback = () => {
+      chatApi.getAdminFeedbackSummary()
+        .then((response) => {
+          if (
+            !cancelled &&
+            response.data.code === 200 &&
+            response.data.data
+          ) {
+            setPendingFeedbackCount(
+              Number(response.data.data.unfinished || 0)
+            )
+          }
+        })
+        .catch(() => {
+          // 角标失败不阻塞管理员进入工作台。
+        })
+    }
+
+    loadPendingFeedback()
+    const timer = window.setInterval(loadPendingFeedback, 60_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [user.role])
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return undefined
+    const handlePointerDown = (event) => {
+      if (!userMenuRef.current?.contains(event.target)) {
+        setIsUserMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsUserMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isUserMenuOpen])
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
   }, [])
 
   useEffect(() => {
@@ -274,6 +424,16 @@ export default function Chat() {
     textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden'
   }, [input])
 
+  const notify = (message, tone = 'info') => {
+    if (!message) return
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    setToast({ message, tone })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 3600)
+  }
+
   const loadSessions = async () => {
     setLoadingSessions(true)
     try {
@@ -281,8 +441,20 @@ export default function Chat() {
       if (res.data.code === 200) {
         const sessionList = res.data.data || []
         setSessions(sessionList)
+        setSelectedSessionIds((current) => new Set(
+          Array.from(current).filter((id) => (
+            sessionList.some((session) => session.id === id)
+          ))
+        ))
         if (sessionList.length > 0 && !currentSessionId) {
           setCurrentSessionId(sessionList[0].id)
+        } else if (
+          sessionList.length > 0 &&
+          !sessionList.some((session) => session.id === currentSessionId)
+        ) {
+          setCurrentSessionId(sessionList[0].id)
+        } else if (sessionList.length === 0) {
+          setCurrentSessionId(null)
         }
       }
     } catch (err) {
@@ -501,6 +673,8 @@ export default function Chat() {
 
   const handleNewSession = async () => {
     if (isUploadingAttachments) return
+    setIsSelectingSessions(false)
+    setSelectedSessionIds(new Set())
     try {
       const res = await chatApi.createSession('新对话')
       if (res.data.code === 200) {
@@ -515,30 +689,180 @@ export default function Chat() {
     }
   }
 
-  const handleDeleteSession = async (e, sessionId) => {
-    e.stopPropagation()
-    if (!window.confirm('确定要删除这个会话吗？')) return
+  const exitSessionSelection = () => {
+    setIsSelectingSessions(false)
+    setSelectedSessionIds(new Set())
+  }
 
+  const toggleSessionSelected = (sessionId) => {
+    setSelectedSessionIds((current) => {
+      const next = new Set(current)
+      if (next.has(sessionId)) next.delete(sessionId)
+      else next.add(sessionId)
+      return next
+    })
+  }
+
+  const toggleSelectAllSessions = () => {
+    setSelectedSessionIds(
+      allSessionsSelected
+        ? new Set()
+        : new Set(sessions.map((session) => session.id))
+    )
+  }
+
+  const openSessionMenu = (event, session) => {
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    setSessionMenu({
+      session,
+      anchorRect: {
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        height: rect.height,
+      },
+    })
+  }
+
+  const openRenameSession = (session) => {
+    setRenameSession(session)
+    setRenameValue(session.title || '新对话')
+    setRenameError('')
+  }
+
+  const saveSessionRename = async (event) => {
+    event.preventDefault()
+    if (!renameSession) return
+    const title = renameValue.trim()
+    if (!title) {
+      setRenameError('会话名称不能为空')
+      return
+    }
+    if (title.length > 200) {
+      setRenameError('会话名称不能超过 200 个字符')
+      return
+    }
+    setRenaming(true)
+    setRenameError('')
     try {
-      const res = await chatApi.deleteSession(sessionId)
-      if (res.data.code === 200) {
-        const updatedSessions = sessions.filter(s => s.id !== sessionId)
-        setSessions(updatedSessions)
-        if (currentSessionId === sessionId) {
-          if (updatedSessions.length > 0) {
-            setCurrentSessionId(updatedSessions[0].id)
-          } else {
-            setCurrentSessionId(null)
-            setMessages([])
-          }
-        }
+      const response = await chatApi.updateSessionTitle(
+        renameSession.id,
+        title
+      )
+      if (response.data.code !== 200 || !response.data.data) {
+        throw new Error(response.data.message || '重命名失败')
       }
-    } catch (err) {
-      console.error('删除会话失败:', err)
+      const updated = response.data.data
+      setSessions((current) => current.map((session) => (
+        session.id === updated.id ? { ...session, ...updated } : session
+      )))
+      setRenameSession(null)
+      notify('会话已重命名', 'success')
+    } catch (requestError) {
+      setRenameError(formatApiError(requestError, '重命名失败'))
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  const updatePinnedSessions = async (sessionIds, pinned) => {
+    try {
+      const response = await chatApi.updateSessionsPinned(sessionIds, pinned)
+      if (response.data.code !== 200) {
+        throw new Error(response.data.message || '更新置顶状态失败')
+      }
+      setSessions(response.data.data || [])
+      notify(
+        `${sessionIds.length} 个会话${pinned ? '已置顶' : '已取消置顶'}`,
+        'success'
+      )
+    } catch (requestError) {
+      notify(formatApiError(requestError, '更新置顶状态失败'), 'error')
+    }
+  }
+
+  const handleBulkPin = () => {
+    if (selectedSessionIds.size === 0) return
+    updatePinnedSessions(
+      Array.from(selectedSessionIds),
+      !selectedAllPinned
+    )
+  }
+
+  const requestDeleteSessions = (sessionIds, label) => {
+    setDeleteTarget({
+      kind: 'sessions',
+      sessionIds,
+      title: label,
+    })
+  }
+
+  const requestDeleteAll = () => {
+    setDeleteTarget({
+      kind: 'all',
+      sessionIds: [],
+      title: '全部历史对话',
+    })
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    try {
+      if (deleteTarget.kind === 'all') {
+        const response = await chatApi.deleteAllSessions()
+        if (response.data.code !== 200) {
+          throw new Error(response.data.message || '删除所有对话失败')
+        }
+        setSessions([])
+        setCurrentSessionId(null)
+        setMessages([])
+        exitSessionSelection()
+        setIsSettingsOpen(false)
+        notify('全部对话已删除', 'success')
+      } else {
+        const ids = deleteTarget.sessionIds
+        const response = ids.length === 1
+          ? await chatApi.deleteSession(ids[0])
+          : await chatApi.deleteSessions(ids)
+        if (response.data.code !== 200) {
+          throw new Error(response.data.message || '删除会话失败')
+        }
+        const deleted = new Set(ids)
+        const remaining = sessions.filter((session) => !deleted.has(session.id))
+        setSessions(remaining)
+        setSelectedSessionIds((current) => new Set(
+          Array.from(current).filter((id) => !deleted.has(id))
+        ))
+        if (deleted.has(currentSessionId)) {
+          setCurrentSessionId(remaining[0]?.id || null)
+          if (remaining.length === 0) setMessages([])
+        }
+        if (isSelectingSessions && selectedSessionIds.size <= ids.length) {
+          setIsSelectingSessions(false)
+          setSelectedSessionIds(new Set())
+        }
+        notify(
+          ids.length === 1 ? '会话已删除' : `${ids.length} 个会话已删除`,
+          'success'
+        )
+      }
+      setDeleteTarget(null)
+    } catch (requestError) {
+      notify(formatApiError(requestError, '删除会话失败'), 'error')
+    } finally {
+      setDeleting(false)
     }
   }
 
   const handleSwitchSession = (sessionId) => {
+    if (isSelectingSessions) {
+      toggleSessionSelected(sessionId)
+      return
+    }
     if (sessionId !== currentSessionId) {
       if (isUploadingAttachments) return
       clearPendingAttachments()
@@ -546,10 +870,22 @@ export default function Chat() {
     }
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    navigate('/login')
+  const handleUserUpdated = (updatedUser) => {
+    setUser(updatedUser)
+    localStorage.setItem('user', JSON.stringify(updatedUser))
+  }
+
+  const handleLogout = async () => {
+    setIsUserMenuOpen(false)
+    try {
+      await userApi.logout()
+    } catch {
+      // 本地 token 仍需清除，避免失效会话继续停留在工作台。
+    } finally {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      navigate('/login')
+    }
   }
 
   const handleSend = async () => {
@@ -692,59 +1028,267 @@ export default function Chat() {
         </div>
 
         <section className="session-section" aria-label="最近查询">
-          <div className="sidebar-section-head">
-            <span>RECENT QUERIES</span>
-            <span>{String(sessions.length).padStart(2, '0')}</span>
+          <div className={`sidebar-section-head ${
+            isSelectingSessions ? 'is-selecting' : ''
+          }`}>
+            {isSelectingSessions ? (
+              <>
+                <div className="session-select-heading">
+                  <span>选择会话</span>
+                  <span className="session-select-count">
+                    {selectedSessionIds.size}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="session-mode-button"
+                  onClick={exitSessionSelection}
+                  aria-label="退出多选"
+                  title="退出多选"
+                >
+                  <IconX size={15} />
+                </button>
+              </>
+            ) : (
+              <>
+                <span>RECENT QUERIES</span>
+                <div className="session-head-actions">
+                  <span>{String(sessions.length).padStart(2, '0')}</span>
+                  <button
+                    type="button"
+                    className="session-mode-button"
+                    onClick={() => {
+                      setIsSelectingSessions(true)
+                      setSelectedSessionIds(new Set())
+                    }}
+                    disabled={sessions.length === 0}
+                    aria-label="多选会话"
+                    title="多选会话"
+                  >
+                    <IconListChecks size={16} />
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
-          <div className="session-list">
+          <div
+            className="session-list"
+            aria-busy={loadingSessions}
+          >
             {loadingSessions ? (
               <div className="sessions-empty">正在载入查询记录…</div>
             ) : sessions.length === 0 ? (
               <div className="sessions-empty">暂无记录，从一个问题开始。</div>
             ) : (
-              sessions.map(session => {
-                const isActive = currentSessionId === session.id
-                return (
-                  <div
-                    key={session.id}
-                    className={`session-row ${isActive ? 'active' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      className="session-item"
-                      onClick={() => handleSwitchSession(session.id)}
-                      aria-current={isActive ? 'true' : undefined}
-                    >
-                      <span className="session-title">{session.title || '新对话'}</span>
-                      <span className="session-time">
-                        {formatTime(session.updateTime || session.createTime)}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="session-delete"
-                      onClick={(e) => handleDeleteSession(e, session.id)}
-                      title="删除会话"
-                      aria-label={`删除会话 ${session.title || '新对话'}`}
-                    >
-                      <IconX size={13} />
-                    </button>
+              sessionGroups.map((group) => (
+                <section className="session-group" key={group.id}>
+                  <div className="session-group-label">
+                    <span>{group.label}</span>
+                    {group.id === 'pinned' && <IconPin size={12} />}
                   </div>
-                )
-              })
+                  {group.sessions.map((session) => {
+                    const isActive = currentSessionId === session.id
+                    const isSelected = selectedSessionIds.has(session.id)
+                    return (
+                      <div
+                        key={session.id}
+                        className={`session-row ${isActive ? 'active' : ''} ${
+                          isSelected ? 'is-selected' : ''
+                        } ${isSelectingSessions ? 'is-selecting' : ''}`}
+                      >
+                        {isSelectingSessions ? (
+                          <label className="session-select-row">
+                            <input
+                              type="checkbox"
+                              className="session-checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSessionSelected(session.id)}
+                              aria-label={`选择会话 ${session.title || '新对话'}`}
+                            />
+                            <span className="session-select-copy">
+                              <span className="session-title-line">
+                                {session.pinned && <IconPin size={12} />}
+                                <span className="session-title">
+                                  {session.title || '新对话'}
+                                </span>
+                              </span>
+                              <span className="session-time">
+                                {formatTime(
+                                  session.updateTime || session.createTime
+                                )}
+                              </span>
+                            </span>
+                          </label>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="session-item"
+                              onClick={() => handleSwitchSession(session.id)}
+                              aria-current={isActive ? 'true' : undefined}
+                            >
+                              <span className="session-title-line">
+                                {session.pinned && <IconPin size={12} />}
+                                <span className="session-title">
+                                  {session.title || '新对话'}
+                                </span>
+                              </span>
+                              <span className="session-time">
+                                {formatTime(
+                                  session.updateTime || session.createTime
+                                )}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="session-more"
+                              onClick={(event) => openSessionMenu(
+                                event,
+                                session
+                              )}
+                              title="会话操作"
+                              aria-label={`打开 ${
+                                session.title || '新对话'
+                              } 的会话操作`}
+                              aria-haspopup="menu"
+                            >
+                              <IconMore size={17} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )
+                  })}
+                </section>
+              ))
             )}
           </div>
+
+          {isSelectingSessions && sessions.length > 0 && (
+            <div className="session-batch-bar" role="toolbar" aria-label="批量会话操作">
+              <div className="session-batch-summary">
+                <label className="check-control">
+                  <input
+                    type="checkbox"
+                    checked={allSessionsSelected}
+                    onChange={toggleSelectAllSessions}
+                  />
+                  <span>全选</span>
+                </label>
+                <span aria-live="polite">
+                  已选 {selectedSessionIds.size} 项
+                </span>
+              </div>
+              <div className="session-batch-actions">
+                <button
+                  type="button"
+                  onClick={handleBulkPin}
+                  disabled={selectedSessionIds.size === 0}
+                >
+                  <IconPin size={16} />
+                  {selectedAllPinned ? '取消置顶' : '置顶'}
+                </button>
+                <span aria-hidden="true" />
+                <button
+                  type="button"
+                  className="is-danger"
+                  onClick={() => requestDeleteSessions(
+                    Array.from(selectedSessionIds),
+                    `已选中的 ${selectedSessionIds.size} 个会话`
+                  )}
+                  disabled={selectedSessionIds.size === 0}
+                >
+                  <IconTrash size={16} />
+                  删除
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         <div className="sidebar-footer">
-          <div className="user-box">
-            <div className="avatar">{getInitial(user.nickname || user.username)}</div>
-            <div className="user-copy">
-              <span className="user-name">{user.nickname || user.username || '未登录用户'}</span>
-              <span className="user-role">QUERY OPERATOR</span>
-            </div>
-            <button className="logout-btn" onClick={handleLogout}>退出</button>
+          <div className="user-menu-wrap" ref={userMenuRef}>
+            <button
+              type="button"
+              className="user-box user-menu-trigger"
+              onClick={() => setIsUserMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={isUserMenuOpen}
+            >
+              <span className="avatar">
+                {getInitial(user.nickname || user.username)}
+              </span>
+              <span className="user-copy">
+                <span className="user-name">
+                  {user.nickname || user.username || '未登录用户'}
+                </span>
+                <span className="user-role">
+                  {user.role === 'ADMIN'
+                    ? '管理员'
+                    : user.username
+                      ? `@${user.username}`
+                      : 'QUERY OPERATOR'}
+                </span>
+              </span>
+              <IconMore size={18} />
+            </button>
+
+            {isUserMenuOpen && (
+              <div className="user-account-menu" role="menu" aria-label="用户菜单">
+                <div className="user-account-head">
+                  <span className="avatar">
+                    {getInitial(user.nickname || user.username)}
+                  </span>
+                  <div>
+                    <strong>{user.nickname || user.username || '未登录用户'}</strong>
+                    <span>{user.username ? `@${user.username}` : '当前账号'}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsUserMenuOpen(false)
+                    setIsSettingsOpen(true)
+                  }}
+                >
+                  <IconSettings size={17} />
+                  <span>系统设置</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsUserMenuOpen(false)
+                    setIsFeedbackOpen(true)
+                  }}
+                >
+                  <IconHelpCircle size={17} />
+                  <span>
+                    {user.role === 'ADMIN' ? '反馈管理' : '帮助与反馈'}
+                  </span>
+                  {user.role === 'ADMIN' && pendingFeedbackCount > 0 && (
+                    <span
+                      className="user-menu-count"
+                      aria-label={`${pendingFeedbackCount} 条未完成反馈`}
+                    >
+                      {pendingFeedbackCount > 99 ? '99+' : pendingFeedbackCount}
+                    </span>
+                  )}
+                </button>
+                <span className="user-menu-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-danger"
+                  onClick={handleLogout}
+                >
+                  <IconLogout size={17} />
+                  <span>退出登录</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -863,11 +1407,7 @@ export default function Chat() {
                         <AttachmentList attachments={msg.attachments} />
                       </div>
                     )}
-                    <div className="transcript-copy">
-                      <ReactMarkdown components={{ pre: CodeBlock }}>
-                        {msg.content}
-                      </ReactMarkdown>
-                    </div>
+                    <MarkdownContent>{msg.content}</MarkdownContent>
 
                     {msg.role === 'assistant' &&
                       msg.sqlExecutionSuccess === false &&
@@ -1146,6 +1686,174 @@ export default function Chat() {
           </div>
         </div>
       </main>
+
+      {sessionMenu && (
+        <SessionActionMenu
+          session={sessionMenu.session}
+          anchorRect={sessionMenu.anchorRect}
+          onClose={() => setSessionMenu(null)}
+          onRename={openRenameSession}
+          onTogglePin={(session) => updatePinnedSessions(
+            [session.id],
+            !session.pinned
+          )}
+          onShare={(session) => setShareSession(session)}
+          onSelect={(session) => {
+            setIsSelectingSessions(true);
+            setSelectedSessionIds(new Set([session.id]))
+          }}
+          onDelete={(session) => requestDeleteSessions(
+            [session.id],
+            session.title || '新对话'
+          )}
+        />
+      )}
+
+      {renameSession && (
+        <Dialog
+          onClose={() => setRenameSession(null)}
+          title="重命名会话"
+          eyebrow="SESSION / RENAME"
+          dismissible={!renaming}
+          footer={(
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setRenameSession(null)}
+                disabled={renaming}
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                form="rename-session-form"
+                className="btn btn-primary"
+                disabled={renaming}
+              >
+                {renaming ? '正在保存…' : '保存名称'}
+              </button>
+            </>
+          )}
+        >
+          <form id="rename-session-form" onSubmit={saveSessionRename}>
+            {renameError && (
+              <div className="form-error" role="alert">{renameError}</div>
+            )}
+            <label className="field">
+              <span>会话名称</span>
+              <input
+                className="input"
+                value={renameValue}
+                onChange={(event) => setRenameValue(event.target.value)}
+                maxLength={200}
+                autoFocus
+                data-autofocus
+                required
+              />
+              <small>{renameValue.length} / 200</small>
+            </label>
+          </form>
+        </Dialog>
+      )}
+
+      {deleteTarget && (
+        <Dialog
+          onClose={() => setDeleteTarget(null)}
+          title={
+            deleteTarget.kind === 'all'
+              ? '删除所有历史对话？'
+              : '删除所选会话？'
+          }
+          eyebrow="DESTRUCTIVE / CONFIRM"
+          description="此操作会同时删除相关消息、附件与分享链接，且无法恢复。"
+          dismissible={!deleting}
+          footer={(
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={confirmDelete}
+                disabled={deleting}
+              >
+                <IconTrash size={15} />
+                {deleting ? '正在删除…' : '确认删除'}
+              </button>
+            </>
+          )}
+        >
+          <div className="delete-confirm-panel">
+            <span className="delete-confirm-icon" aria-hidden="true">
+              <IconTrash size={23} />
+            </span>
+            <div>
+              <strong>{deleteTarget.title}</strong>
+              <p>
+                {deleteTarget.kind === 'all'
+                  ? `将永久删除当前账号的全部 ${sessions.length} 个会话。已导出的本地文件不受影响。`
+                  : `将永久删除 ${deleteTarget.sessionIds.length} 个会话及其全部内容。`}
+              </p>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      <SettingsDialog
+        open={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        user={user}
+        onUserUpdated={handleUserUpdated}
+        onRequestDeleteAll={requestDeleteAll}
+        notify={notify}
+      />
+
+      <FeedbackDialog
+        open={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        user={user}
+        notify={notify}
+        onCompleted={(count) => {
+          setPendingFeedbackCount((current) => Math.max(0, current - count))
+        }}
+      />
+
+      <ShareDialog
+        open={Boolean(shareSession)}
+        session={shareSession}
+        onClose={() => setShareSession(null)}
+        onShared={() => loadSessions()}
+        notify={notify}
+      />
+
+      {toast && (
+        <div
+          className={`app-toast is-${toast.tone}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="app-toast-icon">
+            {toast.tone === 'success'
+              ? <IconCheck size={15} />
+              : <IconHelpCircle size={15} />}
+          </span>
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="关闭提示"
+          >
+            <IconX size={14} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -23,4 +23,5 @@ public class ChatResponse {
     private String knowledgeBaseContent;
     private String knowledgeBaseError;
     private List<AgentStepResponse> agentSteps;
+    private AgentExecutionInfo agentExecution;
 }

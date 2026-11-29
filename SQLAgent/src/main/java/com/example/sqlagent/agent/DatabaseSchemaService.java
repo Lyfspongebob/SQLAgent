@@ -6,7 +6,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.sql.*;
-import java.util.Locale;
 
 @Service
 public class DatabaseSchemaService {
@@ -105,12 +104,7 @@ public class DatabaseSchemaService {
 
     private String safeSchema(Connection connection) {
         try {
-            String schema = connection.getSchema();
-            if (schema != null
-                    && schema.toLowerCase(Locale.ROOT).equals("public")) {
-                return schema;
-            }
-            return schema;
+            return connection.getSchema();
         } catch (SQLException ignored) {
             return null;
         }

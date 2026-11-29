@@ -16,4 +16,10 @@ public class RegisterRequest {
 
     @Size(max = 50, message = "昵称不能超过 50 位")
     private String nickname;
+
+    @Size(max = 20, message = "账号类型不合法")
+    private String accountType;
+
+    @Size(max = 256, message = "管理员注册密钥过长")
+    private String adminRegistrationKey;
 }

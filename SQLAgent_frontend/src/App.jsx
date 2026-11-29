@@ -5,6 +5,7 @@ import Register from './views/Register'
 import Chat from './views/Chat'
 import DataSourceConfig from './views/DataSourceConfig'
 import { userApi } from './api/user'
+import SharedConversation from './views/SharedConversation'
 
 // 认证检查组件
 function PrivateRoute({ children }) {
@@ -60,6 +61,7 @@ export default function App() {
             <DataSourceConfig />
           </PrivateRoute>
         } />
+        <Route path="/share/:token" element={<SharedConversation />} />
         <Route path="/" element={<Navigate to="/chat" replace />} />
       </Routes>
     </Router>

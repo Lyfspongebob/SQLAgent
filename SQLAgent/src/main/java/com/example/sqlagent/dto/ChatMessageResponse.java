@@ -26,5 +26,7 @@ public class ChatMessageResponse {
     private Boolean fromKnowledgeBase;
     private List<AttachmentResponse> attachments;
     private List<AgentStepResponse> agentSteps;
+    private String agentRunId;
+    private Integer agentContextVersion;
     private LocalDateTime createTime;
 }

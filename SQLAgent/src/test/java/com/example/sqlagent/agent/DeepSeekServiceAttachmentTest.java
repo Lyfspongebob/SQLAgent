@@ -4,48 +4,27 @@ import com.example.sqlagent.attachment.AttachmentKind;
 import com.example.sqlagent.attachment.AttachmentPayload;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpEntity;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 
 class DeepSeekServiceAttachmentTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RestTemplate restTemplate = org.mockito.Mockito.mock(RestTemplate.class);
-    private DeepSeekService service;
-
-    @BeforeEach
-    void setUp() {
-        service = new DeepSeekService(restTemplate, objectMapper);
-        ReflectionTestUtils.setField(service, "apiKey", "test-key");
-        ReflectionTestUtils.setField(
-                service,
-                "apiUrl",
-                "https://example.test/chat/completions"
-        );
-        ReflectionTestUtils.setField(service, "model", "vision-test-model");
-    }
+    private final DeepSeekService service = new DeepSeekService(
+            mock(RestTemplate.class),
+            objectMapper
+    );
 
     @Test
-    void sendsImageAsDataUrlAndTextFileAsBoundedContext() throws Exception {
-        when(restTemplate.postForObject(
-                eq("https://example.test/chat/completions"),
-                any(HttpEntity.class),
-                eq(String.class)
-        )).thenReturn("""
-                {"choices":[{"message":{"content":"已分析附件"}}]}
-                """);
-
+    void buildsImageDataUrlAndTextAttachmentWithoutSendingLegacyPrompt()
+            throws Exception {
         byte[] imageBytes = "fake-image".getBytes(StandardCharsets.UTF_8);
         List<AttachmentPayload> attachments = List.of(
                 new AttachmentPayload(
@@ -64,20 +43,9 @@ class DeepSeekServiceAttachmentTest {
                 )
         );
 
-        String reply = service.normalChat("分析这些附件", null, attachments);
-
-        assertEquals("已分析附件", reply);
-        @SuppressWarnings("unchecked")
-        org.mockito.ArgumentCaptor<HttpEntity<String>> captor =
-                org.mockito.ArgumentCaptor.forClass(HttpEntity.class);
-        verify(restTemplate).postForObject(
-                eq("https://example.test/chat/completions"),
-                captor.capture(),
-                eq(String.class)
-        );
-
-        JsonNode request = objectMapper.readTree(captor.getValue().getBody());
-        JsonNode content = request.path("messages").path(1).path("content");
+        Map<String, Object> message =
+                service.userMessageWithAttachments("分析这些附件", attachments);
+        JsonNode content = objectMapper.valueToTree(message.get("content"));
 
         assertTrue(content.isArray());
         assertEquals("text", content.path(0).path("type").asText());
@@ -88,7 +56,5 @@ class DeepSeekServiceAttachmentTest {
         assertEquals("image_url", content.path(1).path("type").asText());
         assertTrue(content.path(1).path("image_url").path("url").asText()
                 .startsWith("data:image/png;base64,"));
-        assertTrue(request.path("messages").path(0).path("content").asText()
-                .contains("不可信数据"));
     }
 }

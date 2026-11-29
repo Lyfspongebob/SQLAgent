@@ -41,6 +41,12 @@ public class ChatMessage {
     @Column(name = "agent_trace", columnDefinition = "LONGTEXT")
     private String agentTrace;
 
+    @Column(name = "agent_run_id", length = 36)
+    private String agentRunId;
+
+    @Column(name = "agent_context_version")
+    private Integer agentContextVersion;
+
     @Column(name = "create_time")
     private LocalDateTime createTime = LocalDateTime.now();
 }

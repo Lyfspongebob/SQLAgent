@@ -23,7 +23,4 @@ public class AttachmentProperties {
     private int maxExcelColumns = 60;
     private int maxDocumentUnits = 500;
     private int maxDocumentUnitChars = 6_000;
-    private int maxDocumentContextChars = 16_000;
-    private int maxContextCharsPerDocument = 10_000;
-    private int maxContextUnitsPerDocument = 4;
 }
