@@ -2,6 +2,7 @@ package com.example.sqlagent.agent.tool;
 
 import org.springframework.stereotype.Component;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,13 +14,14 @@ public class AgentToolRegistry {
     public AgentToolRegistry(List<AgentTool> agentTools) {
         Map<String, AgentTool> registered = new LinkedHashMap<>();
         for (AgentTool tool : agentTools) {
-            registered.put(tool.name(), tool);
+            AgentTool previous = registered.put(tool.name(), tool);
+            if (previous != null) {
+                throw new IllegalStateException(
+                        "Agent 工具名称重复: " + tool.name()
+                );
+            }
         }
-        this.tools = Map.copyOf(registered);
-    }
-
-    public AgentTool get(String name) {
-        return tools.get(name);
+        this.tools = Collections.unmodifiableMap(registered);
     }
 
     public List<AgentTool> all() {

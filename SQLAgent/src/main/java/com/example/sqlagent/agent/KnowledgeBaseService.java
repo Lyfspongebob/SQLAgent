@@ -2,7 +2,6 @@ package com.example.sqlagent.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.example.sqlagent.error.ErrorCode;
 import com.example.sqlagent.error.UpstreamServiceException;
@@ -33,14 +32,8 @@ public class KnowledgeBaseService {
     @Value("${zhipu.knowledge-base-id}")
     private String knowledgeBaseId;
 
-    @Value("${zhipu.api-url}")
-    private String apiUrl;
-
     @Value("${zhipu.retrieval-url:https://open.bigmodel.cn/api/llm-application/open/knowledge/retrieve}")
     private String retrievalUrl;
-
-    @Value("${zhipu.model:glm-4-plus}")
-    private String model;
 
     @Value("${zhipu.top-k:5}")
     private int topK;
@@ -120,71 +113,6 @@ public class KnowledgeBaseService {
         } catch (Exception e) {
             log.error("知识库检索请求失败: knowledgeId={}, error={}", knowledgeBaseId, e.getMessage(), e);
             throw new KnowledgeBaseException("知识库检索请求失败: " + errorMessage(e), e);
-        }
-    }
-
-    /**
-     * 基于检索到的真实片段生成回答。没有召回内容时不会调用模型。
-     */
-    public String answer(String question, KnowledgeBaseResult knowledgeResult) {
-        if (knowledgeResult == null || !knowledgeResult.found()) {
-            throw new KnowledgeBaseException("知识库中没有可用于回答该问题的内容");
-        }
-
-        try {
-            ObjectNode requestBody = objectMapper.createObjectNode();
-            requestBody.put("model", model);
-
-            ArrayNode messagesArray = requestBody.putArray("messages");
-            ObjectNode systemMessage = messagesArray.addObject();
-            systemMessage.put("role", "system");
-            systemMessage.put("content", """
-                    你是知识库问答助手。必须且只能依据给定的知识库片段回答问题。
-                    要求：
-                    1. 先直接回答用户问题，不要复述检索过程。
-                    2. 只使用片段中出现的事实，不要补充外部常识，不要编造。
-                    3. 如果片段不足以回答，明确说明“知识库中未找到足够信息”。
-
-                    知识库片段：
-                    """ + knowledgeResult.context());
-
-            ObjectNode userMessage = messagesArray.addObject();
-            userMessage.put("role", "user");
-            userMessage.put("content", question);
-
-            requestBody.put("temperature", 0.1);
-            requestBody.put("max_tokens", 1024);
-            requestBody.put("stream", false);
-
-            log.info("基于知识库片段生成回答: knowledgeId={}, sourceCount={}",
-                    knowledgeBaseId, knowledgeResult.sources().size());
-            JsonNode responseJson = postJson(apiUrl, requestBody);
-
-            int code = responseJson.path("code").asInt(200);
-            if (code != 200) {
-                throw new KnowledgeBaseException(
-                        "知识库回答生成失败: " + responseMessage(responseJson, code));
-            }
-
-            String content = responseJson.path("choices")
-                    .path(0)
-                    .path("message")
-                    .path("content")
-                    .asText("")
-                    .trim();
-            if (content.isEmpty()) {
-                throw new KnowledgeBaseException("知识库回答生成失败: 模型返回内容为空");
-            }
-
-            log.info("知识库回答生成完成: knowledgeId={}, answerLength={}",
-                    knowledgeBaseId, content.length());
-            return content;
-        } catch (KnowledgeBaseException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("知识库回答生成请求失败: knowledgeId={}, error={}",
-                    knowledgeBaseId, e.getMessage(), e);
-            throw new KnowledgeBaseException("知识库回答生成请求失败: " + errorMessage(e), e);
         }
     }
 

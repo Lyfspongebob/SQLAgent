@@ -7,6 +7,12 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
 
+/**
+ * SQL 分类工具，不连接数据库。
+ *
+ * <p>它把“语句能否生成”和“是否允许执行”分开：INSERT/UPDATE/DELETE 可以展示，
+ * 但只有单条只读 SELECT 才会得到 executable=true。</p>
+ */
 @Component
 public class ValidateSqlTool implements AgentTool {
     private final SqlSafetyService safetyService;
@@ -57,12 +63,6 @@ public class ValidateSqlTool implements AgentTool {
             result.put("reason", analysis.reason());
             ArrayNode types = result.putArray("statement_types");
             analysis.statementTypes().forEach(types::add);
-
-            context.state().setLastValidatedSql(analysis.sql());
-            context.state().setReadOnly(analysis.readOnly());
-            context.state().setLastStatementType(
-                    String.join(",", analysis.statementTypes())
-            );
 
             return AgentToolResult.success(
                     objectMapper.writeValueAsString(result),

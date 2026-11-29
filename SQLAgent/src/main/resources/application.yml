@@ -55,9 +55,6 @@ attachments:
   max-excel-columns: 60
   max-document-units: 500
   max-document-unit-chars: 6000
-  max-document-context-chars: 16000
-  max-context-chars-per-document: 10000
-  max-context-units-per-document: 4
 
 agent:
   max-steps: 8
@@ -68,48 +65,44 @@ agent:
   max-query-rows: 200
   max-result-cell-chars: 4000
   max-tool-result-rows: 50
+  context:
+    context-window-tokens: ${AGENT_CONTEXT_WINDOW_TOKENS:32768}
+    max-input-tokens: ${AGENT_CONTEXT_MAX_INPUT_TOKENS:24576}
+    reserved-output-tokens: ${AGENT_CONTEXT_RESERVED_OUTPUT_TOKENS:4096}
+    tool-loop-reserve-tokens: ${AGENT_CONTEXT_TOOL_LOOP_RESERVE_TOKENS:4500}
+    system-prompt-tokens: ${AGENT_CONTEXT_SYSTEM_PROMPT_TOKENS:1800}
+    summary-tokens: ${AGENT_CONTEXT_SUMMARY_TOKENS:1700}
+    task-state-tokens: ${AGENT_CONTEXT_TASK_STATE_TOKENS:1000}
+    prior-observation-tokens: ${AGENT_CONTEXT_PRIOR_OBSERVATION_TOKENS:1600}
+    recent-messages-tokens: ${AGENT_CONTEXT_RECENT_MESSAGES_TOKENS:3200}
+    document-catalog-tokens: ${AGENT_CONTEXT_DOCUMENT_CATALOG_TOKENS:700}
+    current-input-tokens: ${AGENT_CONTEXT_CURRENT_INPUT_TOKENS:7000}
+    max-recent-messages: ${AGENT_CONTEXT_MAX_RECENT_MESSAGES:12}
+    prior-observation-count: ${AGENT_CONTEXT_PRIOR_OBSERVATION_COUNT:8}
+    observation-model-tokens: ${AGENT_CONTEXT_OBSERVATION_MODEL_TOKENS:1000}
+    image-token-estimate: ${AGENT_CONTEXT_IMAGE_TOKEN_ESTIMATE:600}
+    summary-source-tokens: ${AGENT_CONTEXT_SUMMARY_SOURCE_TOKENS:8000}
+    summary-max-messages: ${AGENT_CONTEXT_SUMMARY_MAX_MESSAGES:80}
+    summary-message-chars: ${AGENT_CONTEXT_SUMMARY_MESSAGE_CHARS:1200}
+
+admin:
+  registration-key: ${ADMIN_REGISTRATION_KEY:}
 
 # DeepSeek API Configuration
 deepseek:
   api-key: ${DEEPSEEK_API_KEY:}
   api-url: https://api.deepseek.com/v1/chat/completions
   model: ${DEEPSEEK_MODEL:deepseek-v4-flash}
+  max-output-tokens: ${DEEPSEEK_MAX_OUTPUT_TOKENS:4096}
 
 # ZhipuAI Knowledge Base Configuration
 zhipu:
   api-key: ${ZHIPU_API_KEY:}
   knowledge-base-id: 1906275880188198912
-  api-url: https://open.bigmodel.cn/api/paas/v4/chat/completions
   retrieval-url: https://open.bigmodel.cn/api/llm-application/open/knowledge/retrieve
-  model: glm-4.6
   top-k: 5
   top-n: 20
   recall-method: mixed
-
-# SQL Agent Configuration
-sql-agent:
-  max-retry-times: 3
-  vote-count: 10
-  temperature: 0.8
-
-sql-agent-v2:
-  candidate-count: 5
-  temperature: 0.3
-  min-consensus: 2
-  min-consensus-ratio: 0.6
-  generation-stability-high: 0.8
-  generation-stability-medium: 0.6
-
-  query-timeout-seconds: 15
-  max-rows: 500
-  max-cell-chars: 8000
-  max-schema-chars: 20000
-
-  repair-times: 2
-
-# Schema 获取策略（对比实验用）：A  local-cache / B  knowledge-base / C  realtime
-schema:
-  strategy: knowledge-base
 
 logging:
   level:

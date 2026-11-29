@@ -9,6 +9,12 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * 会话级文档检索门面。
+ *
+ * <p>所有查询必须同时带 userId 和 sessionId，确保文档不会跨用户或跨会话泄漏。
+ * 上传时将解析单元写入 document_chunks；Agent 通过 list/search/read 工具按需读取。</p>
+ */
 @Service
 public class SessionDocumentService {
     private static final Pattern HAN_RUN = Pattern.compile("[\\p{IsHan}]+");
@@ -93,6 +99,8 @@ public class SessionDocumentService {
             List<Long> attachmentIds,
             int limit
     ) {
+        // 当前实现是关键词/定位评分的轻量召回，不是向量检索。
+        // 先返回短 preview 和 chunk_id，完整正文交给 readChunks。
         ensureIndexed(attachmentRepository
                 .findByUserIdAndSessionIdOrderByIdAsc(userId, sessionId)
                 .stream()
@@ -169,6 +177,8 @@ public class SessionDocumentService {
             String locator,
             int maxChars
     ) {
+        // maxChars 是整次工具调用的总预算；多个 chunk 共享该预算，
+        // 超出后追加明确截断标记，避免模型误以为拿到了完整正文。
         List<DocumentChunk> candidates;
         if (chunkIds != null && !chunkIds.isEmpty()) {
             candidates = indexService.findChunks(

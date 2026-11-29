@@ -2,7 +2,6 @@ package com.example.sqlagent.attachment;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.example.sqlagent.attachment.document.DocumentArtifactCodec;
-import com.example.sqlagent.attachment.document.DocumentContextBuilder;
 import com.example.sqlagent.attachment.document.DocumentParsingService;
 import com.example.sqlagent.attachment.document.ParsedDocument;
 import com.example.sqlagent.chat.ChatSession;
@@ -60,7 +59,6 @@ public class AttachmentService {
     private final AttachmentProperties properties;
     private final DocumentParsingService documentParsingService;
     private final DocumentArtifactCodec documentArtifactCodec;
-    private final DocumentContextBuilder documentContextBuilder;
     private final DocumentIndexService documentIndexService;
 
     public AttachmentService(
@@ -70,7 +68,6 @@ public class AttachmentService {
             AttachmentProperties properties,
             DocumentParsingService documentParsingService,
             DocumentArtifactCodec documentArtifactCodec,
-            DocumentContextBuilder documentContextBuilder,
             DocumentIndexService documentIndexService
     ) {
         this.chatSessionRepository = chatSessionRepository;
@@ -79,7 +76,6 @@ public class AttachmentService {
         this.properties = properties;
         this.documentParsingService = documentParsingService;
         this.documentArtifactCodec = documentArtifactCodec;
-        this.documentContextBuilder = documentContextBuilder;
         this.documentIndexService = documentIndexService;
     }
 
@@ -230,56 +226,16 @@ public class AttachmentService {
         }
     }
 
-    public LoadedAttachments loadForMessage(
-            long userId,
-            Long sessionId,
-            List<Long> attachmentIds
-    ) {
-        return loadForMessage(
-                userId,
-                sessionId,
-                attachmentIds,
-                "",
-                true
-        );
-    }
-
-    public LoadedAttachments loadForMessage(
-            long userId,
-            Long sessionId,
-            List<Long> attachmentIds,
-            String userQuery
-    ) {
-        return loadForMessage(
-                userId,
-                sessionId,
-                attachmentIds,
-                userQuery,
-                true
-        );
-    }
-
     public LoadedAttachments loadForAgentMessage(
             long userId,
             Long sessionId,
             List<Long> attachmentIds
     ) {
-        return loadForMessage(
-                userId,
-                sessionId,
-                attachmentIds,
-                "",
-                false
-        );
-    }
-
-    public LoadedAttachments loadForMessage(
-            long userId,
-            Long sessionId,
-            List<Long> attachmentIds,
-            String userQuery,
-            boolean includeDocumentContext
-    ) {
+        // 该方法只负责“当前消息投影”：
+        // - 图片以原始字节进入多模态请求；
+        // - 文本以提取文本进入上下文预算器；
+        // - PDF/Word/Excel 由 document_chunks + Agent 文档工具按需读取。
+        // 附件一旦绑定到用户消息后禁止重复使用，防止同一对象被跨消息篡改。
         requireOwnedSession(userId, sessionId);
 
         if (attachmentIds == null || attachmentIds.isEmpty()) {
@@ -355,8 +311,6 @@ public class AttachmentService {
         }
 
         List<AttachmentPayload> payloads = new ArrayList<>(ordered.size());
-        List<DocumentContextBuilder.DocumentSource> documentSources =
-                new ArrayList<>();
         long totalImageBytes = 0;
 
         for (ChatAttachment attachment : ordered) {
@@ -384,26 +338,8 @@ public class AttachmentService {
                         new byte[0],
                         attachment.getExtractedText()
                 ));
-            } else {
-                if (!includeDocumentContext) {
-                    continue;
-                }
-                if (attachment.getParsedStorageKey() == null) {
-                    throw new ValidationException(
-                            ErrorCode.ATTACHMENT_STORAGE_FAILED,
-                            "文档解析产物不存在，请重新上传该附件"
-                    );
-                }
-                byte[] artifactBytes = storage.read(
-                        attachment.getParsedStorageKey()
-                );
-                ParsedDocument parsedDocument =
-                        documentArtifactCodec.read(artifactBytes);
-                documentSources.add(new DocumentContextBuilder.DocumentSource(
-                        attachment.getOriginalName(),
-                        parsedDocument
-                ));
             }
+            // PDF/Word/Excel 不再整份注入当前消息，而是通过会话文档工具按需检索。
         }
 
         if (totalImageBytes > properties.getMaxTotalImageBytes()) {
@@ -412,19 +348,6 @@ public class AttachmentService {
                     "本条消息的图片总大小不能超过 "
                             + humanSize(properties.getMaxTotalImageBytes())
             );
-        }
-
-        String documentContext = includeDocumentContext
-                ? documentContextBuilder.build(userQuery, documentSources)
-                : "";
-        if (!documentContext.isBlank()) {
-            payloads.add(new AttachmentPayload(
-                    "document-context.txt",
-                    "text/plain",
-                    AttachmentKind.TEXT,
-                    new byte[0],
-                    documentContext
-            ));
         }
 
         return new LoadedAttachments(

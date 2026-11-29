@@ -42,6 +42,31 @@ public class ChatSessionController {
         return ResponseEntity.ok(ApiResponse.success(null));
     }
 
+    @PostMapping("/sessions/batch/delete")
+    public ResponseEntity<ApiResponse<Void>> deleteSessions(
+            @RequestBody BatchSessionRequest request
+    ) {
+        chatSessionService.deleteSessions(request.getSessionIds());
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
+    @DeleteMapping("/sessions")
+    public ResponseEntity<ApiResponse<Void>> deleteAllSessions() {
+        chatSessionService.deleteAllSessions();
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
+    @PutMapping("/sessions/batch/pin")
+    public ResponseEntity<ApiResponse<List<ChatSession>>> updatePinnedSessions(
+            @RequestBody BatchPinRequest request
+    ) {
+        List<ChatSession> sessions = chatSessionService.updatePinned(
+                request.getSessionIds(),
+                Boolean.TRUE.equals(request.getPinned())
+        );
+        return ResponseEntity.ok(ApiResponse.success(sessions));
+    }
+
     /**
      * 更新会话标题
      */
@@ -71,5 +96,21 @@ public class ChatSessionController {
 
         public String getTitle() { return title; }
         public void setTitle(String title) { this.title = title; }
+    }
+
+    public static class BatchSessionRequest {
+        private List<Long> sessionIds;
+
+        public List<Long> getSessionIds() { return sessionIds; }
+        public void setSessionIds(List<Long> sessionIds) {
+            this.sessionIds = sessionIds;
+        }
+    }
+
+    public static class BatchPinRequest extends BatchSessionRequest {
+        private Boolean pinned;
+
+        public Boolean getPinned() { return pinned; }
+        public void setPinned(Boolean pinned) { this.pinned = pinned; }
     }
 }

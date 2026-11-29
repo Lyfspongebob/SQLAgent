@@ -5,11 +5,14 @@
 
 # Java / Gradle
 .gradle/
+.gradle-user/
+.verify-build/
 build/
 **/build/
 
 # Node / Vite
 node_modules/
+.npm-cache/
 *.log
 
 SQLAgent_frontend/dist/

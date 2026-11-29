@@ -1,9 +1,12 @@
 package com.example.sqlagent.agent;
 
 import com.example.sqlagent.agent.tool.*;
-import com.example.sqlagent.attachment.SessionDocumentService;
+import com.example.sqlagent.agent.context.AgentContextProperties;
+import com.example.sqlagent.agent.context.AgentTokenEstimator;
+import com.example.sqlagent.agent.runtime.AgentExecutionPersistence;
+import com.example.sqlagent.agent.runtime.AgentObservation;
+import com.example.sqlagent.agent.runtime.AgentRunStatus;
 import com.example.sqlagent.dto.AgentStepResponse;
-import com.example.sqlagent.dto.ChatResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -23,28 +26,42 @@ class AgentRunnerTest {
     @Test
     void executesModelRequestedToolThenReturnsFinalAnswer() {
         DeepSeekService deepSeekService = mock(DeepSeekService.class);
-        SessionDocumentService documentService =
-                mock(SessionDocumentService.class);
-        when(documentService.catalog(7L, 20L))
-                .thenReturn("- attachment_id=1，PDF，手册.pdf");
-        when(deepSeekService.userMessageWithAttachments(
-                anyString(),
-                anyList()
-        )).thenAnswer(invocation -> Map.of(
-                "role", "user",
-                "content", invocation.getArgument(0)
-        ));
+        AgentExecutionPersistence persistence =
+                mock(AgentExecutionPersistence.class);
+        AgentContextProperties properties = new AgentContextProperties();
+        AgentTokenEstimator estimator = new AgentTokenEstimator(properties);
 
         List<String> executed = new ArrayList<>();
         AgentTool listTool = new TestListTool(objectMapper, executed);
-        AgentToolRegistry registry = new AgentToolRegistry(List.of(listTool));
         AgentRunner runner = new AgentRunner(
                 deepSeekService,
-                registry,
-                documentService,
-                objectMapper
+                objectMapper,
+                estimator,
+                properties,
+                persistence
         );
 
+        when(persistence.captureContext(
+                anyString(),
+                anyInt(),
+                anyInt(),
+                anyString(),
+                anyList(),
+                anyList(),
+                anyInt(),
+                anyMap()
+        )).thenReturn(1L);
+        when(persistence.recordObservation(
+                anyString(),
+                anyInt(),
+                anyInt(),
+                any(),
+                any()
+        )).thenAnswer(invocation -> {
+            AgentObservation observation = new AgentObservation();
+            observation.setId(10L);
+            return observation;
+        });
         when(deepSeekService.completeWithTools(
                 anyList(),
                 anyList(),
@@ -66,21 +83,35 @@ class AgentRunnerTest {
         );
 
         List<AgentStepResponse> streamed = new ArrayList<>();
-        ChatResponse response = runner.run(
-                7L,
-                20L,
-                "有哪些附件？",
-                false,
-                false,
-                null,
-                List.of(),
-                List.of(),
-                streamed::add
+        AgentExecutionState state = new AgentExecutionState();
+        AgentRunner.AgentExecutionResult response = runner.execute(
+                new AgentRunner.AgentExecutionCommand(
+                        "run-test",
+                        1,
+                        List.of(
+                                Map.of("role", "system", "content", "test"),
+                                Map.of("role", "user", "content", "有哪些附件？")
+                        ),
+                        List.of(Map.of(
+                                "type", "function",
+                                "function", Map.of(
+                                        "name", "list_session_documents",
+                                        "description", "test",
+                                        "parameters", Map.of("type", "object")
+                                )
+                        )),
+                        List.of(listTool),
+                        new AgentToolContext(7L, 20L, null, state),
+                        24_000,
+                        Map.of("system", 10),
+                        streamed::add
+                )
         );
 
-        assertEquals("当前会话有一份手册。", response.getReply());
+        assertEquals("当前会话有一份手册。", response.finalReply());
+        assertEquals(AgentRunStatus.COMPLETED, response.status());
         assertEquals(List.of("list_session_documents"), executed);
-        assertTrue(response.getAgentSteps().stream()
+        assertTrue(response.steps().stream()
                 .anyMatch(step -> "tool".equals(step.getType())
                         && "completed".equals(step.getStatus())));
         assertFalse(streamed.isEmpty());

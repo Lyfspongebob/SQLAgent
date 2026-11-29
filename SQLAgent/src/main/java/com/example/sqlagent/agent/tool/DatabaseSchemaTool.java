@@ -8,6 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
 
+/**
+ * 读取真实数据库 schema，支持按表过滤。
+ *
+ * <p>该工具避免模型根据历史对话猜测字段，并在每次调用时校验数据源属于当前用户。</p>
+ */
 @Component
 public class DatabaseSchemaTool implements AgentTool {
     private final DataSourceConfigRepository configRepository;

@@ -10,6 +10,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 把解析后的文档单元持久化为可定位的 document_chunks。
+ *
+ * <p>索引只保存文本和 locator/metadata，不保存原始二进制；重新索引时会先删除同一附件
+ * 的旧 chunk，避免解析器升级后出现重复片段。</p>
+ */
 @Service
 public class DocumentIndexService {
     private final DocumentChunkRepository chunkRepository;

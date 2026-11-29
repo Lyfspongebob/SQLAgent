@@ -10,6 +10,12 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 在会话文档 chunk 索引中做轻量相关性检索。
+ *
+ * <p>该工具只返回短预览和 chunk_id，让模型先判断哪些片段值得读，
+ * 再调用 DocumentReadTool 获取正文，从而把搜索和读取成本分开。</p>
+ */
 @Component
 public class DocumentSearchTool implements AgentTool {
     private final SessionDocumentService documentService;

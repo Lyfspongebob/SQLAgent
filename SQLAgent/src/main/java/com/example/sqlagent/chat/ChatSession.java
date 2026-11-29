@@ -20,6 +20,9 @@ public class ChatSession {
     @Column(length = 200)
     private String title;
 
+    @Column(name = "pinned")
+    private Boolean pinned = false;
+
     @Column(name = "create_time")
     private LocalDateTime createTime = LocalDateTime.now();
 

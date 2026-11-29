@@ -1,23 +1,6 @@
 import api from './user'
 
 export const chatApi = {
-  sendMessage(
-    message,
-    sessionId,
-    useKnowledgeBase,
-    useSqlAgent,
-    dataSourceConfigId,
-    attachmentIds = []
-  ) {
-    return api.post('/chat/send', {
-      message,
-      sessionId,
-      useKnowledgeBase,
-      useSqlAgent,
-      dataSourceConfigId,
-      attachmentIds
-    })
-  },
   async streamMessage(payload, { onStep, onResult } = {}) {
     const token = localStorage.getItem('token')
     const response = await fetch('/api/chat/send/stream', {
@@ -126,7 +109,49 @@ export const chatApi = {
   deleteSession(sessionId) {
     return api.delete(`/chat/session/${sessionId}`)
   },
+  deleteSessions(sessionIds) {
+    return api.post('/chat/sessions/batch/delete', { sessionIds })
+  },
+  deleteAllSessions() {
+    return api.delete('/chat/sessions')
+  },
+  updateSessionsPinned(sessionIds, pinned) {
+    return api.put('/chat/sessions/batch/pin', { sessionIds, pinned })
+  },
   updateSessionTitle(sessionId, title) {
     return api.put(`/chat/session/${sessionId}`, { title })
+  },
+  exportHistory() {
+    return api.get('/chat/export', { responseType: 'blob' })
+  },
+  createShare(sessionId, messageIds) {
+    return api.post('/shares', { sessionId, messageIds })
+  },
+  getShares() {
+    return api.get('/shares')
+  },
+  deleteShare(shareId) {
+    return api.delete(`/shares/${shareId}`)
+  },
+  getPublicShare(token, config = {}) {
+    return api.get(`/public/shares/${token}`, config)
+  },
+  submitFeedback(category, content, contact) {
+    return api.post('/feedback', { category, content, contact })
+  },
+  getAdminFeedback(params, config = {}) {
+    return api.get('/admin/feedback', {
+      ...config,
+      params
+    })
+  },
+  getAdminFeedbackSummary() {
+    return api.get('/admin/feedback/summary')
+  },
+  completeAdminFeedback(feedbackIds, resolutionNote) {
+    return api.post('/admin/feedback/complete', {
+      feedbackIds,
+      resolutionNote
+    })
   }
 }

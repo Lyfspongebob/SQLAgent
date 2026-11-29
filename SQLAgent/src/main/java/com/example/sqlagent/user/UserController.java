@@ -45,4 +45,13 @@ public class UserController {
         user.setPassword(null);
         return ResponseEntity.ok(ApiResponse.success(user));
     }
+
+    @PutMapping("/me")
+    public ResponseEntity<ApiResponse<User>> updateCurrentUser(
+            @Valid @RequestBody UpdateProfileRequest request
+    ) {
+        User user = userService.updateCurrentUser(request);
+        user.setPassword(null);
+        return ResponseEntity.ok(ApiResponse.success("账号信息已更新", user));
+    }
 }
