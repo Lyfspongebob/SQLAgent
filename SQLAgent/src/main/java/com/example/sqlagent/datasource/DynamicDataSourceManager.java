@@ -6,6 +6,7 @@ import com.example.sqlagent.error.ValidationException;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 
 import javax.sql.DataSource;
 import java.sql.*;
@@ -16,6 +17,19 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DynamicDataSourceManager {
 
     private final Map<Long, HikariDataSource> dataSourceCache = new ConcurrentHashMap<>();
+
+    // 配置字段
+    private static final Set<String> MYSQL_SSL_MODES = Set.of(
+            "DISABLED",
+            "PREFERRED",
+            "REQUIRED",
+            "VERIFY_CA",
+            "VERIFY_IDENTITY"
+    );
+
+    @Value("${datasource.dynamic.ssl-mode:REQUIRED}")
+    private String mysqlSslMode = "REQUIRED";
+
 
     /**
      * 创建或获取数据源
@@ -52,13 +66,52 @@ public class DynamicDataSourceManager {
         return new HikariDataSource(hikariConfig);
     }
 
+
+    private String mysqlConnectionParameters(boolean testConnection) {
+        String configuredMode = mysqlSslMode == null
+                ? ""
+                : mysqlSslMode.trim().toUpperCase(Locale.ROOT);
+
+        String sslMode = configuredMode.isEmpty()
+                ? "REQUIRED"
+                : configuredMode;
+
+        if (!MYSQL_SSL_MODES.contains(sslMode)) {
+            throw new IllegalArgumentException(
+                    "不支持的数据源 SSL 模式: " + sslMode
+                            + "，可选值: " + MYSQL_SSL_MODES
+            );
+        }
+
+        StringBuilder parameters = new StringBuilder()
+                .append("sslMode=").append(sslMode)
+                .append("&serverTimezone=Asia/Shanghai")
+                .append("&characterEncoding=UTF-8")
+                .append("&connectTimeout=")
+                .append(testConnection ? 5_000 : 10_000);
+
+        // 仅在明确关闭 SSL 时保留 MySQL 8 的 RSA 公钥获取方式。
+        if ("DISABLED".equals(sslMode)) {
+            parameters.append("&allowPublicKeyRetrieval=true");
+        }
+
+        return parameters.toString();
+    }
+
     /**
      * 构建 JDBC URL
      */
     private String buildJdbcUrl(DataSourceConfig config) {
         return switch (config.getDbType().toLowerCase()) {
-            case "mysql" -> String.format("jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true",
-                    config.getHost(), config.getPort(), config.getDatabaseName());
+            case "mysql" -> String.format(
+                    "jdbc:mysql://%s:%d/%s?%s",
+                    config.getHost(),
+                    config.getPort(),
+                    config.getDatabaseName(),
+                    mysqlConnectionParameters(false)
+            );
+//            case "mysql" -> String.format("jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true",
+//                    config.getHost(), config.getPort(), config.getDatabaseName());
             case "postgresql" -> String.format("jdbc:postgresql://%s:%d/%s",
                     config.getHost(), config.getPort(), config.getDatabaseName());
             case "sqlserver" -> String.format("jdbc:sqlserver://%s:%d;databaseName=%s",
@@ -124,8 +177,15 @@ public class DynamicDataSourceManager {
 
     private String buildJdbcUrlForTest(String dbType, String host, Integer port, String databaseName) {
         return switch (dbType.toLowerCase()) {
-            case "mysql" -> String.format("jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=Asia/Shanghai&connectTimeout=5000",
-                    host, port, databaseName);
+            case "mysql" -> String.format(
+                    "jdbc:mysql://%s:%d/%s?%s",
+                    host,
+                    port,
+                    databaseName,
+                    mysqlConnectionParameters(true)
+            );
+//            case "mysql" -> String.format("jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=Asia/Shanghai&connectTimeout=5000",
+//                    host, port, databaseName);
             case "postgresql" -> String.format("jdbc:postgresql://%s:%d/%s?connectTimeout=5",
                     host, port, databaseName);
             case "sqlserver" -> String.format("jdbc:sqlserver://%s:%d;databaseName=%s;loginTimeout=5",
