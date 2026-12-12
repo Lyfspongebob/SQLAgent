@@ -1,15 +1,11 @@
 package com.example.sqlagent.feedback;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.Table;
+import com.example.sqlagent.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -33,11 +29,27 @@ public class FeedbackAuditLog {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "feedback_id", nullable = false)
-    private Long feedbackId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "feedback_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_feedback_audit_feedback")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Feedback feedback;
 
-    @Column(name = "actor_user_id", nullable = false)
-    private Long actorUserId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "actor_user_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_feedback_audit_actor")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User actor;
 
     @Column(nullable = false, length = 32)
     private String action;
@@ -55,4 +67,34 @@ public class FeedbackAuditLog {
 
     @Column(name = "create_time", nullable = false)
     private LocalDateTime createTime = LocalDateTime.now();
+
+    @Transient
+    public Long getFeedbackId() {
+        return feedback == null ? null : feedback.getId();
+    }
+
+    public void setFeedbackId(Long feedbackId) {
+        if (feedbackId == null) {
+            feedback = null;
+            return;
+        }
+        Feedback reference = new Feedback();
+        reference.setId(feedbackId);
+        feedback = reference;
+    }
+
+    @Transient
+    public Long getActorUserId() {
+        return actor == null ? null : actor.getUserId();
+    }
+
+    public void setActorUserId(Long actorUserId) {
+        if (actorUserId == null) {
+            actor = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(actorUserId);
+        actor = reference;
+    }
 }

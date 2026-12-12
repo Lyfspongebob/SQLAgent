@@ -12,6 +12,7 @@ import com.example.sqlagent.attachment.ChatAttachmentRepository;
 import com.example.sqlagent.attachment.SessionDocumentService;
 import com.example.sqlagent.chat.ChatMessage;
 import com.example.sqlagent.chat.ChatMessageRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -134,10 +135,13 @@ public class AgentContextBuilder {
         }
 
         Optional<AgentRun> previousRun = runRepository
-                .findTopByUserIdAndSessionIdOrderByStartedAtDesc(
+                .findRecentRuns(
                         request.userId(),
-                        request.sessionId()
-                );
+                        request.sessionId(),
+                        PageRequest.of(0, 1)
+                )
+                .stream()
+                .findFirst();
         if (state.getLastTaskState() != null
                 && !state.getLastTaskState().isBlank()) {
             // 上一轮目标、观察和 SQL 由 Run 持久化，使“继续刚才任务”不依赖模型记忆。

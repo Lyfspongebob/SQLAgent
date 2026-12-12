@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { datasourceApi } from '../api/datasource'
+import { chatApi } from '../api/chat'
+import { userApi } from '../api/user'
 import { formatApiError } from '../api/errors'
 import ThemeToggle from '../components/ThemeToggle'
+import FeedbackDialog from '../components/FeedbackDialog'
+import SettingsDialog from '../components/SettingsDialog'
 import {
   Logo,
   IconChat,
@@ -13,12 +17,37 @@ import {
   IconPencil,
   IconTrash,
   IconAlert,
+  IconEye,
+  IconEyeOff,
+  IconMore,
+  IconSettings,
+  IconLogout,
+  IconHelpCircle,
+  IconCheck,
+  IconX,
 } from '../components/Icons'
+
+function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem('user') || '{}')
+  } catch {
+    return {}
+  }
+}
 
 export default function DataSourceConfig() {
   const [configs, setConfigs] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
+  const [showPassword, setShowPassword] = useState(false)
+  const userMenuRef = useRef(null)
+  const toastTimerRef = useRef(null)
+  const [user, setUser] = useState(readStoredUser)
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
+  const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
+  const [toast, setToast] = useState(null)
   const [form, setForm] = useState({
     name: '',
     dbType: 'mysql',
@@ -34,11 +63,87 @@ export default function DataSourceConfig() {
   const [testing, setTesting] = useState(false)
   const navigate = useNavigate()
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
-
   useEffect(() => {
     loadConfigs()
   }, [])
+
+  useEffect(() => {
+    userApi.getCurrentUser()
+      .then((response) => {
+        if (response.data.code === 200 && response.data.data) {
+          setUser(response.data.data)
+          localStorage.setItem('user', JSON.stringify(response.data.data))
+        }
+      })
+      .catch(() => {
+        // 页面级鉴权由 PrivateRoute 处理，资料同步失败不阻塞数据源管理。
+      })
+  }, [])
+
+  useEffect(() => {
+    if (user.role !== 'ADMIN') {
+      setPendingFeedbackCount(0)
+      return undefined
+    }
+
+    let cancelled = false
+    const loadPendingFeedback = () => {
+      chatApi.getAdminFeedbackSummary()
+        .then((response) => {
+          if (
+            !cancelled &&
+            response.data.code === 200 &&
+            response.data.data
+          ) {
+            setPendingFeedbackCount(
+              Number(response.data.data.unfinished || 0)
+            )
+          }
+        })
+        .catch(() => {
+          // 角标失败不阻塞数据源管理操作。
+        })
+    }
+
+    loadPendingFeedback()
+    const timer = window.setInterval(loadPendingFeedback, 60_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [user.role])
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return undefined
+    const handlePointerDown = (event) => {
+      if (!userMenuRef.current?.contains(event.target)) {
+        setIsUserMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsUserMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isUserMenuOpen])
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+  }, [])
+
+  const notify = (message, tone = 'info') => {
+    if (!message) return
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    setToast({ message, tone })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 3600)
+  }
 
   const loadConfigs = async () => {
     try {
@@ -51,10 +156,43 @@ export default function DataSourceConfig() {
     }
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    navigate('/login')
+  // const handleLogout = () => {
+  //   localStorage.removeItem('token')
+  //   localStorage.removeItem('user')
+  //   navigate('/login')
+  // }
+
+  const handleLogout = async () => {
+    setIsUserMenuOpen(false)
+    try {
+      await userApi.logout()
+    } catch {
+      // 本地 token 仍需清除，避免失效会话继续停留在工作台。
+    } finally {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      navigate('/login')
+    }
+  }
+
+  const handleUserUpdated = (updatedUser) => {
+    setUser(updatedUser)
+    localStorage.setItem('user', JSON.stringify(updatedUser))
+  }
+
+  const handleRequestDeleteAll = async () => {
+    if (!window.confirm('确定要删除所有历史对话吗？此操作无法恢复。')) return
+
+    try {
+      const response = await chatApi.deleteAllSessions()
+      if (response.data.code !== 200) {
+        throw new Error(response.data.message || '删除所有对话失败')
+      }
+      setIsSettingsOpen(false)
+      notify('全部对话已删除', 'success')
+    } catch (requestError) {
+      notify(formatApiError(requestError, '删除所有对话失败'), 'error')
+    }
   }
 
   const resetForm = () => {
@@ -196,7 +334,7 @@ export default function DataSourceConfig() {
           </div>
         </div>
 
-        <div className="sidebar-footer">
+        {/* <div className="sidebar-footer">
           <div className="user-box">
             <div className="avatar">{getInitial(user.nickname || user.username)}</div>
             <div className="user-copy">
@@ -204,6 +342,90 @@ export default function DataSourceConfig() {
               <span className="user-role">QUERY OPERATOR</span>
             </div>
             <button className="logout-btn" onClick={handleLogout}>退出</button>
+          </div>
+        </div> */}
+        <div className="sidebar-footer">
+          <div className="user-menu-wrap" ref={userMenuRef}>
+            <button
+              type="button"
+              className="user-box user-menu-trigger"
+              onClick={() => setIsUserMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={isUserMenuOpen}
+            >
+              <span className="avatar">
+                {getInitial(user.nickname || user.username)}
+              </span>
+              <span className="user-copy">
+                <span className="user-name">
+                  {user.nickname || user.username || '未登录用户'}
+                </span>
+                <span className="user-role">
+                  {user.role === 'ADMIN'
+                    ? '管理员'
+                    : user.username
+                      ? `@${user.username}`
+                      : 'QUERY OPERATOR'}
+                </span>
+              </span>
+              <IconMore size={18} />
+            </button>
+
+            {isUserMenuOpen && (
+              <div className="user-account-menu" role="menu" aria-label="用户菜单">
+                <div className="user-account-head">
+                  <span className="avatar">
+                    {getInitial(user.nickname || user.username)}
+                  </span>
+                  <div>
+                    <strong>{user.nickname || user.username || '未登录用户'}</strong>
+                    <span>{user.username ? `@${user.username}` : '当前账号'}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsUserMenuOpen(false)
+                    setIsSettingsOpen(true)
+                  }}
+                >
+                  <IconSettings size={17} />
+                  <span>系统设置</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsUserMenuOpen(false)
+                    setIsFeedbackOpen(true)
+                  }}
+                >
+                  <IconHelpCircle size={17} />
+                  <span>
+                    {user.role === 'ADMIN' ? '反馈管理' : '帮助与反馈'}
+                  </span>
+                  {user.role === 'ADMIN' && pendingFeedbackCount > 0 && (
+                    <span
+                      className="user-menu-count"
+                      aria-label={`${pendingFeedbackCount} 条未完成反馈`}
+                    >
+                      {pendingFeedbackCount > 99 ? '99+' : pendingFeedbackCount}
+                    </span>
+                  )}
+                </button>
+                <span className="user-menu-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-danger"
+                  onClick={handleLogout}
+                >
+                  <IconLogout size={17} />
+                  <span>退出登录</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -485,10 +707,11 @@ export default function DataSourceConfig() {
                                 <label htmlFor="data-source-password">密码</label>
                                 {editingId && <span className="field-hint">留空则不修改</span>}
                               </div>
+                              <div className="password-input-wrap">
                               <input
                                 id="data-source-password"
                                 className="input"
-                                type="password"
+                                type={showPassword ? 'text' : 'password'}
                                 value={form.password}
                                 onChange={(e) => setForm({
                                   ...form,
@@ -498,6 +721,17 @@ export default function DataSourceConfig() {
                                 autoComplete="new-password"
                                 required={!editingId}
                               />
+                              <button
+                                type="button"
+                                className="password-toggle"
+                                onClick={() => setShowPassword((visible) => !visible)}
+                                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                                aria-controls="data-source-password"
+                                aria-pressed={showPassword}
+                              >
+                                {showPassword ? <IconEye size={18} /> : <IconEyeOff size={18} />}
+                              </button>
+                              </div>
                             </div>
                           </div>
                         </section>
@@ -574,6 +808,47 @@ export default function DataSourceConfig() {
           </div>
         </div>
       </main>
+
+      <SettingsDialog
+        open={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        user={user}
+        onUserUpdated={handleUserUpdated}
+        onRequestDeleteAll={handleRequestDeleteAll}
+        notify={notify}
+      />
+
+      <FeedbackDialog
+        open={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        user={user}
+        notify={notify}
+        onCompleted={(count) => {
+          setPendingFeedbackCount((current) => Math.max(0, current - count))
+        }}
+      />
+
+      {toast && (
+        <div
+          className={`app-toast is-${toast.tone}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="app-toast-icon">
+            {toast.tone === 'success'
+              ? <IconCheck size={15} />
+              : <IconHelpCircle size={15} />}
+          </span>
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="关闭提示"
+          >
+            <IconX size={14} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

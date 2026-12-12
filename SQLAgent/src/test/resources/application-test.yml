@@ -26,3 +26,7 @@ zhipu:
   top-k: 5
   top-n: 20
   recall-method: mixed
+
+chat:
+  retention:
+    enabled: false

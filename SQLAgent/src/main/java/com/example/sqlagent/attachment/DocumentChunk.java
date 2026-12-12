@@ -1,7 +1,12 @@
 package com.example.sqlagent.attachment;
 
+import com.example.sqlagent.chat.ChatSession;
+import com.example.sqlagent.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -25,14 +30,38 @@ public class DocumentChunk {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "user_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_document_chunks_user")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User user;
 
-    @Column(name = "session_id", nullable = false)
-    private Long sessionId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "session_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_document_chunks_session")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ChatSession session;
 
-    @Column(name = "attachment_id", nullable = false)
-    private Long attachmentId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "attachment_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_document_chunks_attachment")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ChatAttachment attachment;
 
     @Column(nullable = false, length = 512)
     private String locator;
@@ -54,4 +83,49 @@ public class DocumentChunk {
 
     @Column(name = "create_time", nullable = false)
     private LocalDateTime createTime = LocalDateTime.now();
+
+    @Transient
+    public Long getUserId() {
+        return user == null ? null : user.getUserId();
+    }
+
+    public void setUserId(Long userId) {
+        if (userId == null) {
+            user = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(userId);
+        user = reference;
+    }
+
+    @Transient
+    public Long getSessionId() {
+        return session == null ? null : session.getId();
+    }
+
+    public void setSessionId(Long sessionId) {
+        if (sessionId == null) {
+            session = null;
+            return;
+        }
+        ChatSession reference = new ChatSession();
+        reference.setId(sessionId);
+        session = reference;
+    }
+
+    @Transient
+    public Long getAttachmentId() {
+        return attachment == null ? null : attachment.getId();
+    }
+
+    public void setAttachmentId(Long attachmentId) {
+        if (attachmentId == null) {
+            attachment = null;
+            return;
+        }
+        ChatAttachment reference = new ChatAttachment();
+        reference.setId(attachmentId);
+        attachment = reference;
+    }
 }

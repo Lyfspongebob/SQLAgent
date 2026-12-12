@@ -15,6 +15,7 @@ import com.example.sqlagent.attachment.SessionDocumentService;
 import com.example.sqlagent.chat.ChatMessage;
 import com.example.sqlagent.chat.ChatMessageRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -75,10 +77,11 @@ class AgentContextBuilderTest {
         )).thenReturn(List.of());
         when(documentService.catalog(7L, 20L))
                 .thenReturn("- attachment_id=1，PDF，手册.pdf");
-        when(runRepository.findTopByUserIdAndSessionIdOrderByStartedAtDesc(
-                7L,
-                20L
-        )).thenReturn(Optional.empty());
+        when(runRepository.findRecentRuns(
+                eq(7L),
+                eq(20L),
+                any(Pageable.class)
+        )).thenReturn(List.of());
         when(deepSeekService.userMessageWithAttachments(
                 anyString(),
                 anyList()

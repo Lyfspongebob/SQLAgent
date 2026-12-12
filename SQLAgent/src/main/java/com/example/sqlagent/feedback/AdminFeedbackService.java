@@ -161,13 +161,13 @@ public class AdminFeedbackService {
             FeedbackStatus fromStatus = feedback.getStatus();
             feedback.setStatus(FeedbackStatus.COMPLETED);
             feedback.setResolutionNote(resolutionNote);
-            feedback.setResolvedBy(admin.getUserId());
+            feedback.setResolvedByUser(admin);
             feedback.setResolvedAt(completedAt);
             feedback.setUpdatedAt(completedAt);
 
             FeedbackAuditLog auditLog = new FeedbackAuditLog();
-            auditLog.setFeedbackId(feedback.getId());
-            auditLog.setActorUserId(admin.getUserId());
+            auditLog.setFeedback(feedback);
+            auditLog.setActor(admin);
             auditLog.setAction("COMPLETED");
             auditLog.setFromStatus(fromStatus);
             auditLog.setToStatus(FeedbackStatus.COMPLETED);
