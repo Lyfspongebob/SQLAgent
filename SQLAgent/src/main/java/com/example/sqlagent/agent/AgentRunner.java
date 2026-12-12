@@ -20,10 +20,12 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -60,6 +62,9 @@ public class AgentRunner {
     @Value("${agent.max-steps:8}")
     private int maxSteps = 8;
 
+    @Value("${agent.max-tool-calls:6}")
+    private int maxToolCalls = 6;
+
     @Value("${agent.temperature:0.2}")
     private double temperature = 0.2;
 
@@ -92,38 +97,56 @@ public class AgentRunner {
         int stepSequence = 0;
         int observationSequence = 0;
         int modelCalls = 0;
+        int totalToolCalls = 0;
+        boolean forceFinalAnswer = false;
+        Set<String> executedToolCalls = new HashSet<>();
 
         int maxIterations = Math.max(2, Math.min(maxSteps, 12));
-        for (int iteration = 1; iteration <= maxIterations; iteration++) {
+        int safeToolBudget = Math.max(1, Math.min(maxToolCalls, 20));
+        for (int iteration = 1;
+             iteration <= maxIterations + 1;
+             iteration++) {
+            if (iteration > maxIterations && !forceFinalAnswer) {
+                break;
+            }
             // 每次调用模型前重新构造请求消息，而不是无限向同一个 list 追加工具结果。
             // 这样旧观察可以被压缩，但最新 tool_calls/tool 消息仍保持协议完整性。
             AgentStepResponse decision = runningStep(
                     "decision-" + (++stepSequence),
                     "model",
-                    iteration == 1
+                    forceFinalAnswer
+                            ? "根据已有工具结果收束回答"
+                            : iteration == 1
                             ? "理解请求并选择工具"
                             : "继续判断下一步"
             );
             addStep(steps, decision, listener);
 
+            List<Map<String, Object>> activeToolDefinitions =
+                    forceFinalAnswer
+                            ? List.of()
+                            : command.toolDefinitions();
             List<Map<String, Object>> modelMessages = fitModelMessages(
                     command.baseMessages(),
-                    command.toolDefinitions(),
+                    activeToolDefinitions,
                     completedTrace,
                     pendingCompletion,
                     pendingOutcomes,
                     command.maxInputTokens()
             );
+            if (forceFinalAnswer) {
+                modelMessages = forceFinalMessages(modelMessages);
+            }
             int estimatedInput = tokenEstimator.estimateMessages(
                     modelMessages
-            ) + tokenEstimator.estimateTools(command.toolDefinitions());
+            ) + tokenEstimator.estimateTools(activeToolDefinitions);
             Long snapshotId = persistence.captureContext(
                     command.runId(),
                     iteration,
                     command.contextVersion(),
                     deepSeekService.modelName(),
                     modelMessages,
-                    command.toolDefinitions(),
+                    activeToolDefinitions,
                     estimatedInput,
                     snapshotSections(
                             command.contextSections(),
@@ -137,7 +160,7 @@ public class AgentRunner {
             try {
                 completion = deepSeekService.completeWithTools(
                         modelMessages,
-                        command.toolDefinitions(),
+                        activeToolDefinitions,
                         temperature
                 );
             } catch (RuntimeException exception) {
@@ -161,26 +184,30 @@ public class AgentRunner {
                     estimatedInput,
                     estimatedCompletion
             );
+            List<DeepSeekService.AgentToolCall> requestedCalls =
+                    forceFinalAnswer
+                            ? List.of()
+                            : completion.toolCalls();
             persistence.recordDecision(
                     command.runId(),
                     iteration,
-                    completion.toolCalls()
+                    requestedCalls
             );
 
-            boolean hasTools = !completion.toolCalls().isEmpty();
+            boolean hasTools = !requestedCalls.isEmpty();
             completeStep(
                     decision,
                     "completed",
                     hasTools
-                            ? "模型请求 " + completion.toolCalls().size() + " 个工具"
+                            ? "模型请求 " + requestedCalls.size() + " 个工具"
                             : "模型准备给出最终回答",
                     hasTools
-                            ? toolCallNames(completion.toolCalls())
+                            ? toolCallNames(requestedCalls)
                             : "",
                     listener
             );
 
-            if (!hasTools) {
+            if (forceFinalAnswer || !hasTools) {
                 // 没有 tool_calls 表示模型已经给出最终回答，结束循环。
                 finalReply = completion.content();
                 break;
@@ -193,8 +220,7 @@ public class AgentRunner {
             pendingCompletion = completion;
             pendingOutcomes = new ArrayList<>();
 
-            for (DeepSeekService.AgentToolCall call
-                    : completion.toolCalls()) {
+            for (DeepSeekService.AgentToolCall call : requestedCalls) {
                 AgentStepResponse toolStep = runningStep(
                         "tool-" + call.id(),
                         "tool",
@@ -205,7 +231,29 @@ public class AgentRunner {
                 );
                 addStep(steps, toolStep, listener);
 
-                AgentToolResult result = executeTool(call, command);
+                String signature = toolSignature(call);
+                AgentToolResult result;
+                if (totalToolCalls >= safeToolBudget) {
+                    forceFinalAnswer = true;
+                    result = AgentToolResult.failure(
+                            "{\"error\":\"工具调用预算已用完\"}",
+                            "工具预算已用完，停止继续查询",
+                            "请基于已有观察直接回答，或明确说明当前数据不足"
+                    );
+                } else if (!executedToolCalls.add(signature)) {
+                    forceFinalAnswer = true;
+                    result = AgentToolResult.failure(
+                            "{\"error\":\"检测到重复工具调用，已阻止再次执行\"}",
+                            "重复查询已阻止",
+                            "相同工具和参数已执行过，请使用已有结果回答"
+                    );
+                } else {
+                    result = executeTool(call, command);
+                    totalToolCalls++;
+                    if (totalToolCalls >= safeToolBudget) {
+                        forceFinalAnswer = true;
+                    }
+                }
                 // 完整结果先落库，再把 observationId 和受预算限制的片段回填模型。
                 AgentObservation observation = persistence.recordObservation(
                         command.runId(),
@@ -226,6 +274,10 @@ public class AgentRunner {
                         result,
                         observation.getId()
                 ));
+            }
+
+            if (iteration >= maxIterations) {
+                forceFinalAnswer = true;
             }
         }
 
@@ -258,6 +310,26 @@ public class AgentRunner {
                         : AgentRunStatus.INCOMPLETE,
                 modelCalls
         );
+    }
+
+    private List<Map<String, Object>> forceFinalMessages(
+            List<Map<String, Object>> messages
+    ) {
+        List<Map<String, Object>> result = new ArrayList<>(messages);
+        String instruction = """
+                工具调用阶段已经结束。现在禁止继续调用工具，必须仅根据已有工具观察、
+                SQL 结果和历史消息直接回答当前问题。若数据口径仍不唯一，请给出当前
+                可确认的结论、说明歧义和数据质量限制，不要再次查询。
+                """.replaceAll("\\s+", " ").trim();
+        int insertAt = result.size();
+        for (int index = result.size() - 1; index >= 0; index--) {
+            if ("user".equals(result.get(index).get("role"))) {
+                insertAt = index;
+                break;
+            }
+        }
+        result.add(insertAt, textMessage("system", instruction));
+        return result;
     }
 
     private List<Map<String, Object>> fitModelMessages(
@@ -517,6 +589,38 @@ public class AgentRunner {
                 ))
                 .reduce((left, right) -> left + "、" + right)
                 .orElse("");
+    }
+
+    private String toolSignature(DeepSeekService.AgentToolCall call) {
+        String arguments = Objects.requireNonNullElse(
+                call.arguments(),
+                ""
+        ).trim();
+        try {
+            JsonNode parsed = arguments.isBlank()
+                    ? objectMapper.createObjectNode()
+                    : objectMapper.readTree(arguments);
+            String sql = parsed.path("sql").asText(null);
+            if (sql != null
+                    && ("execute_readonly_sql".equals(call.name())
+                    || "validate_sql".equals(call.name()))) {
+                arguments = normalizeSql(sql);
+            } else {
+                arguments = parsed.toString();
+            }
+        } catch (Exception ignored) {
+            arguments = arguments.replaceAll("\\s+", " ");
+        }
+        return call.name() + "|" + arguments;
+    }
+
+    private String normalizeSql(String sql) {
+        return Objects.requireNonNullElse(sql, "")
+                .replaceAll("(?s)/\\*.*?\\*/", " ")
+                .replaceAll("(?m)--[^\\r\\n]*", " ")
+                .replaceAll("\\s+", " ")
+                .replaceAll(";+\\s*$", "")
+                .trim();
     }
 
     private String compactDetail(String value) {

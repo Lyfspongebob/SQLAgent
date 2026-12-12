@@ -1,15 +1,14 @@
 package com.example.sqlagent.agent.context;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
-import jakarta.persistence.Version;
+import com.example.sqlagent.agent.runtime.AgentRun;
+import com.example.sqlagent.chat.ChatMessage;
+import com.example.sqlagent.chat.ChatSession;
+import com.example.sqlagent.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -31,11 +30,27 @@ public class AgentContextState {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "user_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_agent_context_states_user")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User user;
 
-    @Column(name = "session_id", nullable = false)
-    private Long sessionId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "session_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_agent_context_states_session")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ChatSession session;
 
     @Column(name = "context_version", nullable = false)
     private int contextVersion;
@@ -46,14 +61,28 @@ public class AgentContextState {
     @Column(name = "rolling_summary", columnDefinition = "LONGTEXT")
     private String rollingSummary;
 
-    @Column(name = "summary_covered_message_id")
-    private Long summaryCoveredMessageId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "summary_covered_message_id",
+            foreignKey = @ForeignKey(name = "fk_agent_context_states_summary_message")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ChatMessage summaryCoveredMessage;
 
     @Column(name = "summary_covered_message_count", nullable = false)
     private int summaryCoveredMessageCount;
 
-    @Column(name = "last_run_id", length = 36)
-    private String lastRunId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "last_run_id",
+            foreignKey = @ForeignKey(name = "fk_agent_context_states_last_run")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private AgentRun lastRun;
 
     @Column(name = "last_task_state", columnDefinition = "LONGTEXT")
     private String lastTaskState;
@@ -69,4 +98,66 @@ public class AgentContextState {
 
     @Version
     private Long rowVersion;
+
+    @Transient
+    public Long getUserId() {
+        return user == null ? null : user.getUserId();
+    }
+
+    public void setUserId(Long userId) {
+        if (userId == null) {
+            user = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(userId);
+        user = reference;
+    }
+
+    @Transient
+    public Long getSessionId() {
+        return session == null ? null : session.getId();
+    }
+
+    public void setSessionId(Long sessionId) {
+        if (sessionId == null) {
+            session = null;
+            return;
+        }
+        ChatSession reference = new ChatSession();
+        reference.setId(sessionId);
+        session = reference;
+    }
+
+    @Transient
+    public Long getSummaryCoveredMessageId() {
+        return summaryCoveredMessage == null
+                ? null
+                : summaryCoveredMessage.getId();
+    }
+
+    public void setSummaryCoveredMessageId(Long messageId) {
+        if (messageId == null) {
+            summaryCoveredMessage = null;
+            return;
+        }
+        ChatMessage reference = new ChatMessage();
+        reference.setId(messageId);
+        summaryCoveredMessage = reference;
+    }
+
+    @Transient
+    public String getLastRunId() {
+        return lastRun == null ? null : lastRun.getId();
+    }
+
+    public void setLastRunId(String runId) {
+        if (runId == null) {
+            lastRun = null;
+            return;
+        }
+        AgentRun reference = new AgentRun();
+        reference.setId(runId);
+        lastRun = reference;
+    }
 }

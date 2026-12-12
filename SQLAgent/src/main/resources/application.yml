@@ -9,8 +9,8 @@ spring:
     show-sql: ${SPRING_JPA_SHOW_SQL:false}
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:}
-    username: ${SPRING_DATASOURCE_USERNAME:}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/sqlagent_test}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${DB_PASSWORD:}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:com.mysql.cj.jdbc.Driver}
     hikari:
@@ -61,6 +61,7 @@ attachments:
 
 agent:
   max-steps: ${AGENT_MAX_STEPS:8}
+  max-tool-calls: ${AGENT_MAX_TOOL_CALLS:6}
   temperature: ${AGENT_TEMPERATURE:0.2}
   document-read-max-chars: ${AGENT_DOCUMENT_READ_MAX_CHARS:16000}
   max-schema-chars: ${AGENT_MAX_SCHEMA_CHARS:30000}
@@ -87,6 +88,15 @@ agent:
     summary-source-tokens: ${AGENT_CONTEXT_SUMMARY_SOURCE_TOKENS:8000}
     summary-max-messages: ${AGENT_CONTEXT_SUMMARY_MAX_MESSAGES:80}
     summary-message-chars: ${AGENT_CONTEXT_SUMMARY_MESSAGE_CHARS:1200}
+
+chat:
+  retention:
+    enabled: ${CHAT_RETENTION_ENABLED:true}
+    days: ${CHAT_RETENTION_DAYS:14}
+    batch-size: ${CHAT_RETENTION_BATCH_SIZE:100}
+    max-batches-per-run: ${CHAT_RETENTION_MAX_BATCHES_PER_RUN:20}
+    cleanup-cron: "${CHAT_RETENTION_CLEANUP_CRON:0 30 3 * * *}"
+    zone: ${CHAT_RETENTION_ZONE:Asia/Shanghai}
 
 admin:
   registration-key: ${ADMIN_REGISTRATION_KEY:}

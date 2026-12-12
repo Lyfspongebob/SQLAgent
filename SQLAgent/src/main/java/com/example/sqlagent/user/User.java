@@ -1,11 +1,16 @@
 package com.example.sqlagent.user;
 
+import com.example.sqlagent.chat.ChatSession;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @Entity
@@ -36,6 +41,12 @@ public class User implements Serializable {
 
     @Column(name = "create_time")
     private LocalDateTime createTime = LocalDateTime.now();
+
+    @OneToMany(mappedBy = "user", fetch = FetchType.LAZY)
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private List<ChatSession> sessions = new ArrayList<>();
 
     @PrePersist
     private void applyDefaultRole() {

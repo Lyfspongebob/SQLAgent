@@ -449,7 +449,7 @@ public class AttachmentService {
         List<ChatAttachment> attachments =
                 attachmentRepository.findByUserIdAndSessionIdOrderByIdAsc(userId, sessionId);
         documentIndexService.deleteForSession(userId, sessionId);
-        attachmentRepository.deleteAll(attachments);
+        attachmentRepository.deleteByUserIdAndSessionId(userId, sessionId);
         deleteFilesAfterCommit(attachments);
     }
 

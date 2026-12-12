@@ -1,15 +1,15 @@
 package com.example.sqlagent.feedback;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.Table;
+import com.example.sqlagent.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @Entity
@@ -32,8 +32,16 @@ public class Feedback {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "user_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_user_feedback_user")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User user;
 
     @Column(nullable = false, length = 32)
     private String category;
@@ -61,12 +69,55 @@ public class Feedback {
     @Column(name = "resolution_note", columnDefinition = "TEXT")
     private String resolutionNote;
 
-    @Column(name = "resolved_by")
-    private Long resolvedBy;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "resolved_by",
+            foreignKey = @ForeignKey(name = "fk_user_feedback_resolved_by")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User resolvedByUser;
 
     @Column(name = "resolved_at")
     private LocalDateTime resolvedAt;
 
+    @OneToMany(mappedBy = "feedback", fetch = FetchType.LAZY)
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private List<FeedbackAuditLog> auditLogs = new ArrayList<>();
+
     @jakarta.persistence.Version
     private Long version;
+
+    @Transient
+    public Long getUserId() {
+        return user == null ? null : user.getUserId();
+    }
+
+    public void setUserId(Long userId) {
+        if (userId == null) {
+            user = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(userId);
+        user = reference;
+    }
+
+    @Transient
+    public Long getResolvedBy() {
+        return resolvedByUser == null ? null : resolvedByUser.getUserId();
+    }
+
+    public void setResolvedBy(Long userId) {
+        if (userId == null) {
+            resolvedByUser = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(userId);
+        resolvedByUser = reference;
+    }
 }

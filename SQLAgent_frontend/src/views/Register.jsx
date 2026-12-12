@@ -29,6 +29,19 @@ export default function Register() {
     e.preventDefault()
     setError('')
 
+    const normalizedUsername = username.trim()
+    const normalizedNickname = nickname.trim()
+
+    if (normalizedUsername.length < 3 || normalizedUsername.length > 50) {
+      setError('用户名长度必须在 3 到 50 位之间')
+      return
+    }
+
+    if (normalizedNickname.length > 50) {
+      setError('昵称不能超过 50 位')
+      return
+    }
+
     if (password !== confirmPassword) {
       setError('两次输入的密码不一致')
       return
@@ -48,9 +61,9 @@ export default function Register() {
 
     try {
       const res = await userApi.register(
-        username,
+        normalizedUsername,
         password,
-        nickname,
+        normalizedNickname,
         accountType,
         adminRegistrationKey
       )

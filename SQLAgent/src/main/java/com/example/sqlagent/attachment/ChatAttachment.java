@@ -1,9 +1,17 @@
 package com.example.sqlagent.attachment;
 
+import com.example.sqlagent.chat.ChatMessage;
+import com.example.sqlagent.chat.ChatSession;
+import com.example.sqlagent.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @Entity
@@ -20,14 +28,43 @@ public class ChatAttachment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "user_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_chat_attachments_user")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User user;
 
-    @Column(name = "session_id", nullable = false)
-    private Long sessionId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "session_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_chat_attachments_session")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ChatSession session;
 
-    @Column(name = "message_id")
-    private Long messageId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "message_id",
+            foreignKey = @ForeignKey(name = "fk_chat_attachments_message")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ChatMessage message;
+
+    @OneToMany(mappedBy = "attachment", fetch = FetchType.LAZY)
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private List<DocumentChunk> documentChunks = new ArrayList<>();
 
     @Column(name = "original_name", nullable = false, length = 255)
     private String originalName;
@@ -59,4 +96,49 @@ public class ChatAttachment {
 
     @Column(name = "create_time", nullable = false)
     private LocalDateTime createTime = LocalDateTime.now();
+
+    @Transient
+    public Long getUserId() {
+        return user == null ? null : user.getUserId();
+    }
+
+    public void setUserId(Long userId) {
+        if (userId == null) {
+            user = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(userId);
+        user = reference;
+    }
+
+    @Transient
+    public Long getSessionId() {
+        return session == null ? null : session.getId();
+    }
+
+    public void setSessionId(Long sessionId) {
+        if (sessionId == null) {
+            session = null;
+            return;
+        }
+        ChatSession reference = new ChatSession();
+        reference.setId(sessionId);
+        session = reference;
+    }
+
+    @Transient
+    public Long getMessageId() {
+        return message == null ? null : message.getId();
+    }
+
+    public void setMessageId(Long messageId) {
+        if (messageId == null) {
+            message = null;
+            return;
+        }
+        ChatMessage reference = new ChatMessage();
+        reference.setId(messageId);
+        message = reference;
+    }
 }

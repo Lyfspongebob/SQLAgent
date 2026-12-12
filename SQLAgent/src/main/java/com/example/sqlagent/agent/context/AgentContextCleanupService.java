@@ -30,6 +30,9 @@ public class AgentContextCleanupService {
 
     @Transactional
     public void deleteForSession(Long userId, Long sessionId) {
+        // context state 的 last_run_id、summary_covered_message_id
+        // 都指向后续要删除的数据，因此必须先删除状态行。
+        stateRepository.deleteByUserIdAndSessionId(userId, sessionId);
         List<AgentRun> runs = runRepository.findByUserIdAndSessionId(
                 userId,
                 sessionId
@@ -40,8 +43,7 @@ public class AgentContextCleanupService {
         if (!runIds.isEmpty()) {
             observationRepository.deleteByRunIdIn(runIds);
             snapshotRepository.deleteByRunIdIn(runIds);
-            runRepository.deleteAll(runs);
+            runRepository.deleteByUserIdAndSessionId(userId, sessionId);
         }
-        stateRepository.deleteByUserIdAndSessionId(userId, sessionId);
     }
 }

@@ -1,13 +1,10 @@
 package com.example.sqlagent.agent.runtime;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.Table;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -25,8 +22,16 @@ public class AgentContextSnapshot {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "run_id", nullable = false, length = 36)
-    private String runId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "run_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_agent_context_snapshot_run")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private AgentRun run;
 
     @Column(nullable = false)
     private int iteration;
@@ -63,4 +68,19 @@ public class AgentContextSnapshot {
 
     @Column(name = "create_time", nullable = false)
     private LocalDateTime createTime = LocalDateTime.now();
+
+    @Transient
+    public String getRunId() {
+        return run == null ? null : run.getId();
+    }
+
+    public void setRunId(String runId) {
+        if (runId == null) {
+            run = null;
+            return;
+        }
+        AgentRun reference = new AgentRun();
+        reference.setId(runId);
+        run = reference;
+    }
 }

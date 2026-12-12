@@ -10,6 +10,7 @@ import com.example.sqlagent.error.ValidationException;
 import com.example.sqlagent.share.ShareLink;
 import com.example.sqlagent.share.ShareLinkRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -87,6 +88,37 @@ public class ChatSessionService {
                 .forEach(session -> deleteSessionContent(userId, session.getId()));
     }
 
+    /**
+     * 删除最后活动时间早于截止时间的会话及其全部关联数据。
+     * 该入口仅供后台保留策略调用，不做当前登录用户过滤。
+     */
+    @Transactional
+    public int deleteExpiredSessions(LocalDateTime cutoff, int batchSize) {
+        if (cutoff == null) {
+            throw new IllegalArgumentException("会话保留截止时间不能为空");
+        }
+        if (batchSize < 1) {
+            throw new IllegalArgumentException("会话清理批次必须大于 0");
+        }
+
+        List<ChatSession> expiredSessions =
+                chatSessionRepository.findExpiredSessions(
+                        cutoff,
+                        PageRequest.of(0, batchSize)
+                );
+        int deleted = 0;
+        for (ChatSession session : expiredSessions) {
+            Long userId = session.getUserId();
+            Long sessionId = session.getId();
+            if (userId == null || sessionId == null) {
+                continue;
+            }
+            deleteSessionContent(userId, sessionId);
+            deleted++;
+        }
+        return deleted;
+    }
+
     @Transactional
     public List<ChatSession> updatePinned(
             List<Long> sessionIds,
@@ -108,10 +140,17 @@ public class ChatSessionService {
         shareLinkRepository.deleteAll(shares);
         // 先清理附件元数据和对象存储中的文件
         attachmentService.deleteForSession(userId, sessionId);
+        // 消息和 Agent Run 互相引用，先断开消息侧关联再删除 Run。
+        List<ChatMessage> messages = chatMessageRepository
+                .findByUserIdAndSessionIdOrderByCreateTimeAsc(
+                        userId,
+                        sessionId
+                );
+        messages.forEach(message -> message.setAgentRunId(null));
+        chatMessageRepository.saveAll(messages);
         agentContextCleanupService.deleteForSession(userId, sessionId);
         // 删除会话下的所有消息
-        List<ChatMessage> messages = chatMessageRepository.findByUserIdAndSessionIdOrderByCreateTimeAsc(userId, sessionId);
-        chatMessageRepository.deleteAll(messages);
+        chatMessageRepository.deleteByUserIdAndSessionId(userId, sessionId);
         // 删除会话
         chatSessionRepository.deleteByUserIdAndId(userId, sessionId);
     }

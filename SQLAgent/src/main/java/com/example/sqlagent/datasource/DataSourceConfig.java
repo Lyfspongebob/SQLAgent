@@ -1,7 +1,11 @@
 package com.example.sqlagent.datasource;
 
+import com.example.sqlagent.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -14,8 +18,16 @@ public class DataSourceConfig {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
-    private Long userId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "user_id",
+            nullable = false,
+            foreignKey = @ForeignKey(name = "fk_datasource_configs_user")
+    )
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User user;
 
     @Column(nullable = false)
     private String name;
@@ -46,4 +58,19 @@ public class DataSourceConfig {
 
     @Column(name = "update_time")
     private LocalDateTime updateTime = LocalDateTime.now();
+
+    @Transient
+    public Long getUserId() {
+        return user == null ? null : user.getUserId();
+    }
+
+    public void setUserId(Long userId) {
+        if (userId == null) {
+            user = null;
+            return;
+        }
+        User reference = new User();
+        reference.setUserId(userId);
+        user = reference;
+    }
 }

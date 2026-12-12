@@ -122,6 +122,111 @@ class AgentRunnerTest {
         );
     }
 
+    @Test
+    void blocksRepeatedToolCallAndForcesFinalAnswer() {
+        DeepSeekService deepSeekService = mock(DeepSeekService.class);
+        AgentExecutionPersistence persistence =
+                mock(AgentExecutionPersistence.class);
+        AgentContextProperties properties = new AgentContextProperties();
+        AgentTokenEstimator estimator = new AgentTokenEstimator(properties);
+
+        List<String> executed = new ArrayList<>();
+        AgentTool listTool = new TestListTool(objectMapper, executed);
+        AgentRunner runner = new AgentRunner(
+                deepSeekService,
+                objectMapper,
+                estimator,
+                properties,
+                persistence
+        );
+
+        when(persistence.captureContext(
+                anyString(),
+                anyInt(),
+                anyInt(),
+                anyString(),
+                anyList(),
+                anyList(),
+                anyInt(),
+                anyMap()
+        )).thenReturn(1L);
+        when(persistence.recordObservation(
+                anyString(),
+                anyInt(),
+                anyInt(),
+                any(),
+                any()
+        )).thenAnswer(invocation -> {
+            AgentObservation observation = new AgentObservation();
+            observation.setId(10L);
+            return observation;
+        });
+
+        DeepSeekService.AgentToolCall repeatedCall =
+                new DeepSeekService.AgentToolCall(
+                        "call-list",
+                        "list_session_documents",
+                        "{}",
+                        "function"
+                );
+        when(deepSeekService.completeWithTools(
+                anyList(),
+                anyList(),
+                anyDouble()
+        )).thenReturn(
+                new DeepSeekService.AgentCompletion(
+                        null,
+                        List.of(repeatedCall)
+                ),
+                new DeepSeekService.AgentCompletion(
+                        null,
+                        List.of(repeatedCall)
+                ),
+                new DeepSeekService.AgentCompletion(
+                        "已根据已有结果完成回答。",
+                        List.of()
+                )
+        );
+
+        List<AgentStepResponse> streamed = new ArrayList<>();
+        AgentExecutionState state = new AgentExecutionState();
+        AgentRunner.AgentExecutionResult response = runner.execute(
+                new AgentRunner.AgentExecutionCommand(
+                        "run-duplicate",
+                        1,
+                        List.of(
+                                Map.of("role", "system", "content", "test"),
+                                Map.of("role", "user", "content", "有哪些附件？")
+                        ),
+                        List.of(Map.of(
+                                "type", "function",
+                                "function", Map.of(
+                                        "name", "list_session_documents",
+                                        "description", "test",
+                                        "parameters", Map.of("type", "object")
+                                )
+                        )),
+                        List.of(listTool),
+                        new AgentToolContext(7L, 20L, null, state),
+                        24_000,
+                        Map.of("system", 10),
+                        streamed::add
+                )
+        );
+
+        assertEquals("已根据已有结果完成回答。", response.finalReply());
+        assertEquals(AgentRunStatus.COMPLETED, response.status());
+        assertEquals(3, response.modelCalls());
+        assertEquals(List.of("list_session_documents"), executed);
+        assertTrue(response.steps().stream()
+                .anyMatch(step -> "重复查询已阻止".equals(step.getSummary())));
+        verify(deepSeekService, times(3)).completeWithTools(
+                anyList(),
+                anyList(),
+                anyDouble()
+        );
+    }
+
     private static class TestListTool implements AgentTool {
         private final ObjectMapper objectMapper;
         private final List<String> executed;

@@ -15,6 +15,13 @@ import com.example.sqlagent.agent.runtime.AgentRunRepository;
 import com.example.sqlagent.agent.runtime.AgentRunStatus;
 import com.example.sqlagent.agent.tool.AgentExecutionState;
 import com.example.sqlagent.agent.tool.AgentToolResult;
+import com.example.sqlagent.chat.ChatMessage;
+import com.example.sqlagent.chat.ChatMessageRepository;
+import com.example.sqlagent.chat.ChatSession;
+import com.example.sqlagent.chat.ChatSessionRepository;
+import com.example.sqlagent.user.User;
+import com.example.sqlagent.user.UserRepository;
+import com.example.sqlagent.user.UserRole;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +48,15 @@ class AgentContextPersistenceTest {
     @Autowired
     private AgentContextSnapshotRepository snapshotRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private ChatSessionRepository sessionRepository;
+
+    @Autowired
+    private ChatMessageRepository messageRepository;
+
     @Test
     void persistsTaskObservationsUsageAndRedactedSnapshot() {
         AgentContextProperties properties = new AgentContextProperties();
@@ -58,12 +74,40 @@ class AgentContextPersistenceTest {
                         objectMapper
                 );
 
-        AgentContextState state = stateService.getOrCreate(7L, 20L);
+        User user = new User();
+        user.setUsername("context_persistence_" + System.nanoTime());
+        user.setPassword("test-password");
+        user.setNickname("Context Test");
+        user.setRole(UserRole.USER);
+        user = userRepository.save(user);
+
+        ChatSession session = new ChatSession();
+        session.setUser(user);
+        session.setTitle("上下文持久化测试");
+        session = sessionRepository.save(session);
+
+        ChatMessage userMessage = new ChatMessage();
+        userMessage.setUser(user);
+        userMessage.setSession(session);
+        userMessage.setRole("user");
+        userMessage.setContent("检查用户表");
+        userMessage = messageRepository.save(userMessage);
+
+        ChatMessage assistantMessage = new ChatMessage();
+        assistantMessage.setUser(user);
+        assistantMessage.setSession(session);
+        assistantMessage.setRole("assistant");
+        assistantMessage.setContent("users 表有两个字段");
+        assistantMessage = messageRepository.save(assistantMessage);
+
+        Long userId = user.getUserId();
+        Long sessionId = session.getId();
+        AgentContextState state = stateService.getOrCreate(userId, sessionId);
         state = stateService.beginContextVersion(state.getId());
         AgentRun run = persistence.start(
-                7L,
-                20L,
-                101L,
+                userId,
+                sessionId,
+                userMessage.getId(),
                 state.getContextVersion(),
                 state.getSummaryVersion(),
                 "检查用户表",
@@ -133,13 +177,17 @@ class AgentContextPersistenceTest {
                 executionState,
                 "users 表有两个字段"
         );
-        persistence.attachAssistantMessage(run.getId(), 102L);
+        persistence.attachAssistantMessage(
+                run.getId(),
+                assistantMessage.getId()
+        );
 
         AgentRun saved = runRepository.findById(run.getId()).orElseThrow();
         assertThat(saved.getStatus()).isEqualTo(AgentRunStatus.COMPLETED);
         assertThat(saved.getTotalTokens()).isEqualTo(920);
         assertThat(saved.getWorkingMemory()).contains("completedObservations");
-        assertThat(saved.getAssistantMessageId()).isEqualTo(102L);
+        assertThat(saved.getAssistantMessageId())
+                .isEqualTo(assistantMessage.getId());
         assertThat(observationRepository
                 .findByRunIdOrderBySequenceAsc(run.getId()))
                 .extracting(AgentObservation::getId)
@@ -154,7 +202,7 @@ class AgentContextPersistenceTest {
         assertThat(snapshot.getActualPromptTokens()).isEqualTo(800);
 
         AgentContextState savedState = contextStateRepository
-                .findByUserIdAndSessionId(7L, 20L)
+                .findByUserIdAndSessionId(userId, sessionId)
                 .orElseThrow();
         assertThat(savedState.getLastRunId()).isEqualTo(run.getId());
         assertThat(savedState.getLastTaskState())
