@@ -124,8 +124,7 @@ public class AgentExecutionPersistence {
             DeepSeekService.AgentToolCall call,
             AgentToolResult result
     ) {
-        // content 保存完整工具结果；模型后续只会收到摘要和 observationId，
-        // 需要精确内容时可凭 ID 再次读取或重新执行只读工具。
+        // 保存有界原始工具观察；本轮复用只另记来源引用，不复制原始行。
         AgentObservation observation = new AgentObservation();
         observation.setRunId(runId);
         observation.setIteration(iteration);
@@ -200,18 +199,18 @@ public class AgentExecutionPersistence {
             int estimatedPromptTokens,
             int estimatedCompletionTokens
     ) {
-        // API 返回 usage 时记录真实值；测试模型或兼容服务未返回 usage 时使用本地估算，
-        // 两种口径通过 Run 与 Snapshot 字段保持可追踪。
+        // Legacy context-budget counters can fall back to estimates; an explicit zero is a receipt.
+        // Never use these run/snapshot counters for the usage dashboard (see UsageLedger).
         DeepSeekService.TokenUsage safeUsage = usage == null
                 ? DeepSeekService.TokenUsage.empty()
                 : usage;
-        int promptTokens = safeUsage.promptTokens() > 0
+        int promptTokens = safeUsage.promptTokens() != null
                 ? safeUsage.promptTokens()
                 : estimatedPromptTokens;
-        int completionTokens = safeUsage.completionTokens() > 0
+        int completionTokens = safeUsage.completionTokens() != null
                 ? safeUsage.completionTokens()
                 : estimatedCompletionTokens;
-        int total = safeUsage.totalTokens() > 0
+        int total = safeUsage.totalTokens() != null
                 ? safeUsage.totalTokens()
                 : promptTokens + completionTokens;
 
@@ -308,21 +307,16 @@ public class AgentExecutionPersistence {
     ) {
         // 工作记忆是跨轮可读的“压缩任务状态”：目标、成功观察、失败观察、
         // 最后 SQL/错误和最终回答摘要。完整原始数据仍分别在 observation 和消息表中。
-        List<AgentObservation> observations =
-                observationRepository.findByRunIdOrderBySequenceAsc(run.getId());
-        int start = Math.max(0, observations.size() - 12);
+        var observations = observationRepository.recentSummaries(run.getId(), org.springframework.data.domain.PageRequest.of(0, 12));
         List<Map<String, Object>> completed = new ArrayList<>();
         List<Map<String, Object>> failures = new ArrayList<>();
-        for (AgentObservation observation : observations.subList(
-                start,
-                observations.size()
-        )) {
+        for (var observation : observations.reversed()) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("tool", observation.getToolName());
             item.put("summary", observation.getSummary());
             item.put("observationId", observation.getId());
             item.put("iteration", observation.getIteration());
-            if (observation.isSuccess()) {
+            if (observation.getSuccess()) {
                 completed.add(item);
             } else {
                 failures.add(item);

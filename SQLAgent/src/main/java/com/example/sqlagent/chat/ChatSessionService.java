@@ -1,5 +1,6 @@
 package com.example.sqlagent.chat;
 
+import com.example.sqlagent.analytics.UsageLedger;
 import cn.dev33.satoken.stp.StpUtil;
 import com.example.sqlagent.agent.context.AgentContextCleanupService;
 import com.example.sqlagent.attachment.AttachmentService;
@@ -24,6 +25,9 @@ import java.util.Set;
 public class ChatSessionService {
 
     @Autowired
+    private UsageLedger usageLedger;
+
+    @Autowired
     private ChatSessionRepository chatSessionRepository;
 
     @Autowired
@@ -41,6 +45,7 @@ public class ChatSessionService {
     /**
      * 创建新会话
      */
+    @Transactional
     public ChatSession createSession(String title) {
         long userId = StpUtil.getLoginIdAsLong();
         ChatSession session = new ChatSession();
@@ -49,7 +54,9 @@ public class ChatSessionService {
         session.setPinned(false);
         session.setCreateTime(LocalDateTime.now());
         session.setUpdateTime(LocalDateTime.now());
-        return chatSessionRepository.save(session);
+        session = chatSessionRepository.save(session);
+        usageLedger.trackSession(userId, session.getId(), false);
+        return session;
     }
 
     /**
@@ -151,6 +158,7 @@ public class ChatSessionService {
         agentContextCleanupService.deleteForSession(userId, sessionId);
         // 删除会话下的所有消息
         chatMessageRepository.deleteByUserIdAndSessionId(userId, sessionId);
+        usageLedger.deleteSession(sessionId);
         // 删除会话
         chatSessionRepository.deleteByUserIdAndId(userId, sessionId);
     }
@@ -158,6 +166,7 @@ public class ChatSessionService {
     /**
      * 更新会话标题
      */
+    @Transactional
     public ChatSession updateSessionTitle(Long sessionId, String title) {
         long userId = StpUtil.getLoginIdAsLong();
         String normalizedTitle = title == null ? "" : title.trim();
@@ -171,6 +180,13 @@ public class ChatSessionService {
         session.setTitle(normalizedTitle);
         session.setUpdateTime(LocalDateTime.now());
         return chatSessionRepository.save(session);
+    }
+
+    @Transactional
+    public ChatSession setKnowledgeDisabled(Long id, boolean disabled) {
+        ChatSession session = requireOwnedSession(StpUtil.getLoginIdAsLong(), id);
+        session.setKnowledgeBaseDisabled(disabled);
+        return session;
     }
 
     private ChatSession requireOwnedSession(long userId, Long sessionId) {

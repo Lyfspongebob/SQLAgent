@@ -1,5 +1,6 @@
 package com.example.sqlagent.agent;
 
+import com.example.sqlagent.analytics.UsageLedger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -44,10 +45,16 @@ public class KnowledgeBaseService {
     @Value("${zhipu.recall-method:mixed}")
     private String recallMethod;
 
+    @Value("${zhipu.max-searches-per-turn:3}")
+    private int maxSearches = 3;
+
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
 
-    public KnowledgeBaseService(RestTemplate restTemplate, ObjectMapper objectMapper) {
+    private final UsageLedger ledger;
+
+    public KnowledgeBaseService(RestTemplate restTemplate, ObjectMapper objectMapper, UsageLedger ledger) {
+        this.ledger = ledger;
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
     }
@@ -58,14 +65,20 @@ public class KnowledgeBaseService {
      * <p>智谱对话 API 的 tools.retrieval 在部分模型/账号组合下会跳过检索，
      * 因此这里显式调用官方的 knowledge/retrieve 接口，避免模型直接使用自身知识回答。</p>
      */
-    public KnowledgeBaseResult retrieve(String query) {
-        if (query == null || query.isBlank()) {
-            return KnowledgeBaseResult.empty();
-        }
+    public KnowledgeBaseResult retrieve(long turnId, String query) {
+        if (query == null || query.isBlank()) return KnowledgeBaseResult.empty();
+        KnowledgeEvidence evidence = new KnowledgeEvidence();
+        evidence.admit(query, null);
+        return retrieve(turnId, query, evidence);
+    }
 
+    /** The caller admits a search before this method. Account for novelty on the same actual receipt. */
+    public KnowledgeBaseResult retrieve(long turnId, String query, KnowledgeEvidence evidence) {
+        UsageLedger.Attempt call = null;
         try {
             ObjectNode requestBody = objectMapper.createObjectNode();
-            requestBody.put("request_id", UUID.randomUUID().toString());
+            String requestId = UUID.randomUUID().toString();
+            requestBody.put("request_id", requestId);
             requestBody.put("query", query.trim());
             requestBody.putArray("knowledge_ids").add(knowledgeBaseId);
             requestBody.put("top_k", clamp(topK, 1, 20));
@@ -74,7 +87,14 @@ public class KnowledgeBaseService {
             requestBody.put("rerank_status", 0);
 
             log.info("检索知识库: knowledgeId={}, queryLength={}", knowledgeBaseId, query.length());
-            JsonNode responseJson = postJson(retrievalUrl, requestBody);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(apiKey);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            HttpEntity<String> entity = new HttpEntity<>(objectMapper.writeValueAsString(requestBody), headers);
+            call = ledger.begin(turnId, "ZHIPU", "RETRIEVAL", null, requestId);
+            String response = restTemplate.postForObject(retrievalUrl, entity, String.class);
+            if (response == null || response.isBlank()) throw new KnowledgeBaseException("知识库接口返回空响应");
+            JsonNode responseJson = objectMapper.readTree(response);
 
             int code = responseJson.path("code").asInt(200);
             if (code != 200) {
@@ -83,16 +103,14 @@ public class KnowledgeBaseService {
             }
 
             JsonNode data = responseJson.path("data");
-            if (!data.isArray() || data.isEmpty()) {
-                log.info("知识库未召回文档片段: knowledgeId={}", knowledgeBaseId);
-                return KnowledgeBaseResult.empty();
-            }
+            if (!data.isArray()) throw new KnowledgeBaseException("知识库响应缺少片段列表");
 
             List<KnowledgeBaseResult.Source> sources = new ArrayList<>();
             Set<String> seenTexts = new LinkedHashSet<>();
             for (JsonNode item : data) {
                 String text = item.path("text").asText("").trim();
-                if (text.isEmpty() || !seenTexts.add(text)) {
+                String normalized = KnowledgeEvidence.normalize(text);
+                if (normalized.isEmpty() || !seenTexts.add(normalized)) {
                     continue;
                 }
                 String documentName = item.path("metadata").path("doc_name").asText("未命名文档");
@@ -100,34 +118,24 @@ public class KnowledgeBaseService {
                 sources.add(new KnowledgeBaseResult.Source(documentName, text, score));
             }
 
+            int fresh = evidence.merge(sources, clamp(maxSearches, 1, 6));
             if (sources.isEmpty()) {
+                ledger.retrieval(call, "MISS", data.size(), 0, fresh);
                 return KnowledgeBaseResult.empty();
             }
 
             String context = buildContext(sources);
             log.info("知识库召回完成: knowledgeId={}, sourceCount={}, contextLength={}",
                     knowledgeBaseId, sources.size(), context.length());
+            ledger.retrieval(call, "HIT", data.size(), sources.size(), fresh);
             return new KnowledgeBaseResult(true, context, sources);
-        } catch (KnowledgeBaseException e) {
-            throw e;
         } catch (Exception e) {
+            evidence.close(StopReason.KNOWLEDGE_FAILED);
+            if (call != null) ledger.retrieval(call, "FAILED", null, null, null);
+            if (e instanceof KnowledgeBaseException knowledgeFailure) throw knowledgeFailure;
             log.error("知识库检索请求失败: knowledgeId={}, error={}", knowledgeBaseId, e.getMessage(), e);
             throw new KnowledgeBaseException("知识库检索请求失败: " + errorMessage(e), e);
         }
-    }
-
-    private JsonNode postJson(String url, ObjectNode requestBody) throws Exception {
-        HttpHeaders headers = new HttpHeaders();
-        headers.set("Authorization", "Bearer " + apiKey);
-        headers.setContentType(MediaType.APPLICATION_JSON);
-
-        HttpEntity<String> entity =
-                new HttpEntity<>(objectMapper.writeValueAsString(requestBody), headers);
-        String response = restTemplate.postForObject(url, entity, String.class);
-        if (response == null || response.isBlank()) {
-            throw new KnowledgeBaseException("知识库接口返回空响应");
-        }
-        return objectMapper.readTree(response);
     }
 
     private String buildContext(List<KnowledgeBaseResult.Source> sources) {

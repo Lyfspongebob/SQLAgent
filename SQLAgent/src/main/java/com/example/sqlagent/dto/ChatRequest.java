@@ -1,5 +1,6 @@
 package com.example.sqlagent.dto;
 
+import com.example.sqlagent.agent.KnowledgeMode;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -13,7 +14,8 @@ public class ChatRequest {
 
     @NotNull(message = "会话 ID 不能为空")
     private Long sessionId;
-    private Boolean useKnowledgeBase;
+    private KnowledgeMode knowledgeMode;
+    private Boolean useKnowledgeBase; // Legacy clients: true allows retrieval, false disables it for this turn.
     private Boolean useSqlAgent;
     private Long dataSourceConfigId;
 

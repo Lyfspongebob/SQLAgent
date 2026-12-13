@@ -1,6 +1,7 @@
 package com.example.sqlagent.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.sqlagent.analytics.UsageLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -9,6 +10,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
+import static org.mockito.Mockito.mock;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,7 +31,7 @@ class KnowledgeBaseServiceTest {
     void setUp() {
         RestTemplate restTemplate = new RestTemplate();
         server = MockRestServiceServer.bindTo(restTemplate).build();
-        service = new KnowledgeBaseService(restTemplate, new ObjectMapper());
+        service = new KnowledgeBaseService(restTemplate, new ObjectMapper(), mock(UsageLedger.class));
 
         ReflectionTestUtils.setField(service, "apiKey", "test-key");
         ReflectionTestUtils.setField(service, "knowledgeBaseId", "kb-1");
@@ -60,7 +62,7 @@ class KnowledgeBaseServiceTest {
                         }
                         """, MediaType.APPLICATION_JSON));
 
-        KnowledgeBaseResult result = service.retrieve("刘宇飞是谁？");
+        KnowledgeBaseResult result = service.retrieve(42L, "刘宇飞是谁？");
 
         assertTrue(result.found());
         assertEquals(1, result.sources().size());
@@ -71,7 +73,7 @@ class KnowledgeBaseServiceTest {
 
     @Test
     void emptyKnowledgeResultDoesNotCallModel() {
-        KnowledgeBaseResult result = service.retrieve("");
+        KnowledgeBaseResult result = service.retrieve(42L, "");
 
         assertFalse(result.found());
         assertTrue(result.sources().isEmpty());
@@ -87,7 +89,7 @@ class KnowledgeBaseServiceTest {
 
         KnowledgeBaseService.KnowledgeBaseException error = assertThrows(
                 KnowledgeBaseService.KnowledgeBaseException.class,
-                () -> service.retrieve("刘宇飞是谁？")
+                () -> service.retrieve(42L, "刘宇飞是谁？")
         );
 
         assertTrue(error.getMessage().contains("API key invalid"));

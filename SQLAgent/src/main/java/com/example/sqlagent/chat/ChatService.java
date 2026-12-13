@@ -2,6 +2,8 @@ package com.example.sqlagent.chat;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.example.sqlagent.agent.AgentRuntimeService;
+import com.example.sqlagent.agent.KnowledgeMode;
+import com.example.sqlagent.analytics.UsageLedger;
 import com.example.sqlagent.attachment.AttachmentService;
 import com.example.sqlagent.attachment.ChatAttachment;
 import com.example.sqlagent.dto.AgentStepResponse;
@@ -29,6 +31,9 @@ import java.util.function.Consumer;
 public class ChatService {
     private static final Logger log =
             LoggerFactory.getLogger(ChatService.class);
+
+    @Autowired
+    private UsageLedger usageLedger;
 
     @Autowired
     private ChatMessageRepository chatMessageRepository;
@@ -62,7 +67,9 @@ public class ChatService {
             Consumer<AgentStepResponse> stepListener
     ) {
         // 第一段：验证会话和请求，并把附件加载成“当前消息投影”。
-        requireOwnedSession(userId, request.getSessionId());
+        ChatSession session = requireOwnedSession(userId, request.getSessionId());
+        KnowledgeMode mode = KnowledgeMode.resolve(session.isKnowledgeBaseDisabled(),
+                request.getKnowledgeMode(), request.getUseKnowledgeBase());
 
         String message = request.getMessage() == null
                 ? ""
@@ -106,7 +113,20 @@ public class ChatService {
         userMessage.setSessionId(request.getSessionId());
         userMessage.setContent(prompt);
         userMessage.setRole("user");
-        userMessage = chatMessageRepository.save(userMessage);
+        userMessage = usageLedger.accept(userMessage, mode);
+        try {
+            ChatResponse response = completeAcceptedTurn(userId, request, stepListener, message, prompt, attachments, userMessage, mode);
+            boolean incomplete = response.getAgentExecution() != null && "INCOMPLETE".equals(response.getAgentExecution().getStatus());
+            usageLedger.endTurn(userMessage.getId(), incomplete ? "INCOMPLETE" : "COMPLETED");
+            return response;
+        } catch (RuntimeException failure) {
+            usageLedger.endTurn(userMessage.getId(), "FAILED");
+            throw failure;
+        }
+    }
+
+    private ChatResponse completeAcceptedTurn(long userId, ChatRequest request, Consumer<AgentStepResponse> stepListener,
+            String message, String prompt, AttachmentService.LoadedAttachments attachments, ChatMessage userMessage, KnowledgeMode mode) {
         attachmentService.attachToMessage(
                 userId,
                 attachments.entities(),
@@ -114,19 +134,13 @@ public class ChatService {
         );
 
         // 如果是该会话的第一条消息，自动更新会话标题
-        List<ChatMessage> existingMessages = chatMessageRepository
-                .findByUserIdAndSessionIdOrderByCreateTimeAsc(userId, request.getSessionId());
-        if (existingMessages.size() == 1) {
+        if (chatMessageRepository.countInSession(userId, request.getSessionId()) == 1) {
             // 只有刚插入的这一条消息，说明是首条消息
             String titleSource = titleSource(message, attachments.entities());
             String title = titleSource.length() > 30
                     ? titleSource.substring(0, 30) + "..."
                     : titleSource;
-            chatSessionRepository.findById(request.getSessionId()).ifPresent(session -> {
-                session.setTitle(title);
-                session.setUpdateTime(java.time.LocalDateTime.now());
-                chatSessionRepository.save(session);
-            });
+            chatSessionRepository.title(userId, request.getSessionId(), title, java.time.LocalDateTime.now());
         }
 
         // 第三段：AgentRuntime 负责历史摘要、工具循环、上下文快照和 token 统计。
@@ -135,7 +149,7 @@ public class ChatService {
                 request.getSessionId(),
                 userMessage.getId(),
                 prompt,
-                Boolean.TRUE.equals(request.getUseKnowledgeBase()),
+                mode,
                 Boolean.TRUE.equals(request.getUseSqlAgent()),
                 request.getDataSourceConfigId(),
                 attachments.payloads(),
@@ -152,6 +166,8 @@ public class ChatService {
         assistantMessage.setSqlResults(chatResultCodec.serialize(response.getSqlResults()));
         assistantMessage.setSqlSuccess(response.getSqlExecutionSuccess());
         assistantMessage.setFromKnowledgeBase(response.getFromKnowledgeBase());
+        assistantMessage.setKnowledgeStatus(response.getKnowledgeStatus());
+        assistantMessage.setKnowledgeFragments(response.getKnowledgeFragments());
         assistantMessage.setAgentTrace(serializeAgentSteps(
                 response.getAgentSteps()
         ));
@@ -181,10 +197,7 @@ public class ChatService {
         }
 
         // 更新会话的更新时间
-        chatSessionRepository.findById(request.getSessionId()).ifPresent(session -> {
-            session.setUpdateTime(java.time.LocalDateTime.now());
-            chatSessionRepository.save(session);
-        });
+        chatSessionRepository.touch(userId, request.getSessionId(), java.time.LocalDateTime.now());
 
         return response;
     }
@@ -241,6 +254,8 @@ public class ChatService {
                 .sqlResultFormat(decoded.format())
                 .sqlExecutionSuccess(message.getSqlSuccess())
                 .fromKnowledgeBase(message.getFromKnowledgeBase())
+                .knowledgeStatus(message.getKnowledgeStatus())
+                .knowledgeFragments(message.getKnowledgeFragments())
                 .attachments(attachments)
                 .agentSteps(deserializeAgentSteps(message.getAgentTrace()))
                 .agentRunId(message.getAgentRunId())
@@ -279,7 +294,7 @@ public class ChatService {
         }
     }
 
-    private void requireOwnedSession(long userId, Long sessionId) {
+    private ChatSession requireOwnedSession(long userId, Long sessionId) {
         if (sessionId == null) {
             throw new ValidationException(
                     ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -298,6 +313,7 @@ public class ChatService {
                     "无权操作此会话"
             );
         }
+        return session;
     }
 
     private String titleSource(String message, List<ChatAttachment> attachments) {

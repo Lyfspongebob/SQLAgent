@@ -2,23 +2,30 @@ package com.example.sqlagent.agent.tool;
 
 import com.example.sqlagent.agent.KnowledgeBaseResult;
 import com.example.sqlagent.agent.KnowledgeBaseService;
+import com.example.sqlagent.agent.StopReason;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class KnowledgeBaseSearchTool implements AgentTool {
     private final KnowledgeBaseService knowledgeBaseService;
     private final ObjectMapper objectMapper;
+    private final String corpusDescription;
 
     public KnowledgeBaseSearchTool(
             KnowledgeBaseService knowledgeBaseService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            @Value("${zhipu.knowledge-base-description:}") String description
     ) {
         this.knowledgeBaseService = knowledgeBaseService;
         this.objectMapper = objectMapper;
+        String brief = description.strip().replaceAll("(?U)\\s+", " ");
+        this.corpusDescription = brief.isEmpty() ? "检索管理员配置的应用参考资料。"
+                : brief.substring(0, brief.offsetByCodePoints(0, Math.min(240, brief.codePointCount(0, brief.length()))));
     }
 
     @Override
@@ -28,8 +35,8 @@ public class KnowledgeBaseSearchTool implements AgentTool {
 
     @Override
     public String description() {
-        return "搜索应用知识库中的制度、SQL 教学材料或术语说明。"
-                + "用户上传的会话附件应使用会话文档工具。";
+        return "资料范围：" + corpusDescription
+                + " 使用时先查一次，看过片段后只为具体缺口补查；会话附件用会话文档工具。";
     }
 
     @Override
@@ -39,7 +46,9 @@ public class KnowledgeBaseSearchTool implements AgentTool {
         ObjectNode properties = schema.putObject("properties");
         ObjectNode query = properties.putObject("query");
         query.put("type", "string");
-        query.put("description", "知识库检索问题");
+        query.put("description", "首查覆盖用户问题；补查只针对缺失的事实");
+        properties.putObject("gap").put("type", "string")
+                .put("description", "首查可省略；补查必填：已有片段尚未回答的具体事实，不是另一种问法");
         schema.putArray("required").add("query");
         return schema;
     }
@@ -49,43 +58,61 @@ public class KnowledgeBaseSearchTool implements AgentTool {
             AgentToolContext context,
             JsonNode arguments
     ) {
-        String query = arguments.path("query").asText("");
+        String query = arguments.path("query").isTextual() ? arguments.path("query").textValue() : "";
         if (query.isBlank()) {
-            return AgentToolResult.failure(
-                    "{\"error\":\"query 不能为空\"}",
-                    "知识库检索参数不完整",
-                    "缺少 query"
-            );
+            return AgentToolResult.skipped("知识库检索需要非空 query，本次未发起检索。");
         }
 
+        var evidence = context.state().getEvidence();
+        StopReason denied = evidence.admit(query, arguments.path("gap").isTextual() ? arguments.path("gap").textValue() : "");
+        if (denied != null) {
+            return AgentToolResult.skipped(switch (denied) {
+                case REPEATED_QUERY -> "已查过相同问题，不会重复检索。";
+                case MISSING_GAP -> "补查未指出新的具体资料缺口。";
+                default -> "本轮知识库检索已停止。";
+            } + "请用已有片段作答，说明仍缺的依据；需要其他来源时使用对应工具。");
+        }
+        int before = evidence.size();
         try {
-            KnowledgeBaseResult result = knowledgeBaseService.retrieve(query);
-            context.state().setFromKnowledgeBase(result.found());
-            context.state().setKnowledgeBaseContent(result.context());
+            KnowledgeBaseResult result = knowledgeBaseService.retrieve(context.turnId(), query, evidence);
+            int fresh = evidence.size() - before;
+            if (result.found()) {
+                context.state().setFromKnowledgeBase(true);
+                context.state().setKnowledgeStatus("HIT");
+                context.state().setKnowledgeFragments(evidence.size());
+                context.state().setKnowledgeBaseContent(evidence.preview());
+            } else if (!Boolean.TRUE.equals(context.state().getFromKnowledgeBase()) && !"FAILED".equals(context.state().getKnowledgeStatus())) {
+                context.state().setFromKnowledgeBase(false);
+                context.state().setKnowledgeStatus("MISS");
+            }
 
             ObjectNode response = objectMapper.createObjectNode();
             response.put("found", result.found());
+            response.put("newFragments", fresh);
             response.put("context", result.context());
             ArrayNode sources = response.putArray("sources");
             result.sources().forEach(source -> {
                 ObjectNode item = sources.addObject();
                 item.put("document", source.documentName());
-                item.put("text", source.text());
+                // The bounded context already contains excerpt text; do not inject it a second time.
                 item.put("score", source.score());
             });
 
             return AgentToolResult.success(
                     objectMapper.writeValueAsString(response),
                     result.found()
-                            ? "知识库命中相关材料"
-                            : "知识库未找到相关内容",
-                    result.found()
-                            ? "命中 " + result.sources().size() + " 个来源"
-                            : "可以继续使用其他工具"
+                            ? "可用 " + result.sources().size() + " 个片段，新增 " + fresh + " 个"
+                            : "未命中，新增 0 个片段",
+                    evidence.closedReason() == null ? "证据足够即可回答；确有缺口才补查。"
+                            : "本轮知识库已停止检索；使用已有证据，说明剩余缺口。"
             );
         } catch (Exception exception) {
+            evidence.close(StopReason.KNOWLEDGE_FAILED);
             context.state().setKnowledgeBaseError(exception.getMessage());
-            context.state().setFromKnowledgeBase(false);
+            if (!Boolean.TRUE.equals(context.state().getFromKnowledgeBase())) {
+                context.state().setFromKnowledgeBase(false);
+                context.state().setKnowledgeStatus("FAILED");
+            }
             return AgentToolResult.failure(
                     "知识库检索失败：" + exception.getMessage(),
                     "知识库检索失败",

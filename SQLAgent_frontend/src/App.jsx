@@ -7,9 +7,12 @@ import DataSourceConfig from './views/DataSourceConfig'
 import { userApi } from './api/user'
 import SharedConversation from './views/SharedConversation'
 
+const Dashboard = React.lazy(() => import('./views/Dashboard'))
+
 // 认证检查组件
-function PrivateRoute({ children }) {
+function PrivateRoute({ children, adminOnly = false }) {
   const [checking, setChecking] = useState(true)
+  const [role, setRole] = useState(null)
   const [valid, setValid] = useState(false)
 
   useEffect(() => {
@@ -22,7 +25,8 @@ function PrivateRoute({ children }) {
 
     // 向后端验证 token 是否有效
     userApi.getCurrentUser()
-      .then(() => {
+      .then(({ data }) => {
+        setRole(data?.data?.role)
         setValid(true)
         setChecking(false)
       })
@@ -42,6 +46,7 @@ function PrivateRoute({ children }) {
     return <Navigate to="/login" replace />
   }
 
+  if (adminOnly && role !== 'ADMIN') return <Navigate to="/chat" replace />
   return children
 }
 
@@ -61,6 +66,7 @@ export default function App() {
             <DataSourceConfig />
           </PrivateRoute>
         } />
+        <Route path="/admin/analytics" element={<PrivateRoute adminOnly><React.Suspense fallback={<div className="loading-container">加载看板…</div>}><Dashboard /></React.Suspense></PrivateRoute>} />
         <Route path="/share/:token" element={<SharedConversation />} />
         <Route path="/" element={<Navigate to="/chat" replace />} />
       </Routes>

@@ -13,6 +13,7 @@ import MarkdownContent from '../components/MarkdownContent'
 import SessionActionMenu from '../components/SessionActionMenu'
 import SettingsDialog from '../components/SettingsDialog'
 import ShareDialog from '../components/ShareDialog'
+import { knowledgeModes, selectedKnowledgeMode, knowledgeOutcome } from '../utils/knowledge'
 import { normalizeChatMessage } from '../utils/chatMessage'
 import {
   Logo,
@@ -20,6 +21,7 @@ import {
   IconChat,
   IconDatabase,
   IconBook,
+  IconChart,
   IconCode,
   IconSend,
   IconX,
@@ -162,7 +164,7 @@ function AgentWorkflow({ steps, live = false }) {
   if (!steps?.length) return null
 
   const finished = steps.filter(
-    (step) => step.status === 'completed' || step.status === 'failed'
+    (step) => ['completed', 'reused', 'failed', 'skipped'].includes(step.status)
   ).length
   const hasFailure = steps.some((step) => step.status === 'failed')
 
@@ -191,7 +193,7 @@ function AgentWorkflow({ steps, live = false }) {
                 <span>{step.title}</span>
                 <span className="agent-step-type">
                   {step.type === 'tool'
-                    ? 'TOOL'
+                    ? (step.status === 'reused' ? '本轮复用' : 'TOOL')
                     : step.type === 'answer'
                       ? 'ANSWER'
                       : 'MODEL'}
@@ -264,7 +266,8 @@ export default function Chat() {
   const [isDraggingFiles, setIsDraggingFiles] = useState(false)
   const [activeAgentSteps, setActiveAgentSteps] = useState([])
   const [loading, setLoading] = useState(false)
-  const [useKnowledgeBase, setUseKnowledgeBase] = useState(false)
+  const [requiredSession, setRequiredSession] = useState(null)
+  const [savingKnowledge, setSavingKnowledge] = useState(false)
   const [useSqlAgent, setUseSqlAgent] = useState(false)
   const [dataSources, setDataSources] = useState([])
   const [selectedDataSource, setSelectedDataSource] = useState('')
@@ -275,6 +278,8 @@ export default function Chat() {
   const [historyError, setHistoryError] = useState('')
   const [historyReloadKey, setHistoryReloadKey] = useState(0)
   const [user, setUser] = useState(readStoredUser)
+  const [verifiedRole, setVerifiedRole] = useState(null)
+  const sendingRef = useRef(false)
   const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
   const [sessionMenu, setSessionMenu] = useState(null)
   const [isSelectingSessions, setIsSelectingSessions] = useState(false)
@@ -304,6 +309,7 @@ export default function Chat() {
   const activeSession = sessions.find(
     (session) => session.id === currentSessionId
   )
+  const knowledgeMode = selectedKnowledgeMode(activeSession, requiredSession)
   const isConversationLoading = loadingSessions || historyLoading
   const isUploadingAttachments = pendingAttachments.some(
     (attachment) => attachment.status === 'uploading'
@@ -328,6 +334,7 @@ export default function Chat() {
       .then((response) => {
         if (response.data.code === 200 && response.data.data) {
           setUser(response.data.data)
+          setVerifiedRole(response.data.data.role)
           localStorage.setItem('user', JSON.stringify(response.data.data))
         }
       })
@@ -514,6 +521,24 @@ export default function Chat() {
     return newSession.id
   }
 
+  const changeKnowledgeMode = async (mode) => {
+    if (loading || savingKnowledge || isConversationLoading) return
+    setSavingKnowledge(true)
+    try {
+      const sessionId = await ensureSession()
+      const disabled = mode === 'OFF'
+      if (Boolean(activeSession?.knowledgeBaseDisabled) !== disabled) {
+        const { data } = await chatApi.updateKnowledgePreference(sessionId, disabled)
+        setSessions(previous => previous.map(s => s.id === sessionId ? data.data : s))
+      }
+      setRequiredSession(mode === 'REQUIRED' ? sessionId : null)
+    } catch (err) {
+      notify(formatApiError(err, '知识库设置未保存'), 'error')
+    } finally {
+      setSavingKnowledge(false)
+    }
+  }
+
   const clearPendingAttachments = ({ deleteRemote = true } = {}) => {
     const attachments = pendingAttachments
     setPendingAttachments([])
@@ -672,7 +697,8 @@ export default function Chat() {
   }
 
   const handleNewSession = async () => {
-    if (isUploadingAttachments) return
+    if (isUploadingAttachments || loading || savingKnowledge) return
+    setRequiredSession(null)
     setIsSelectingSessions(false)
     setSelectedSessionIds(new Set())
     try {
@@ -864,7 +890,8 @@ export default function Chat() {
       return
     }
     if (sessionId !== currentSessionId) {
-      if (isUploadingAttachments) return
+      if (isUploadingAttachments || loading || savingKnowledge) return
+      setRequiredSession(null)
       clearPendingAttachments()
       setCurrentSessionId(sessionId)
     }
@@ -891,19 +918,26 @@ export default function Chat() {
   const handleSend = async () => {
     if (
       (!input.trim() && readyAttachments.length === 0) ||
-      loading ||
+      loading || savingKnowledge || sendingRef.current ||
       isConversationLoading ||
       isUploadingAttachments
     ) return
 
+    sendingRef.current = true
+    setLoading(true)
     let sessionId
     try {
       sessionId = await ensureSession()
     } catch (err) {
+      sendingRef.current = false
+      setLoading(false)
       setAttachmentError(formatApiError(err, '创建会话失败'))
       return
     }
 
+    const outgoingKnowledgeMode = knowledgeMode
+    setRequiredSession(null) // Consume the one-shot choice even if the model subsequently fails.
+    let streamedSteps = []
     const userMessage = input.trim()
     const displayMessage = userMessage || '请分析上传的附件。'
     const outgoingAttachments = readyAttachments
@@ -922,7 +956,6 @@ export default function Chat() {
         kind: attachment.kind,
       })),
     }])
-    setLoading(true)
     setActiveAgentSteps([])
 
     try {
@@ -930,14 +963,15 @@ export default function Chat() {
         {
           message: userMessage,
           sessionId,
-          useKnowledgeBase,
+          knowledgeMode: outgoingKnowledgeMode,
           useSqlAgent,
           dataSourceConfigId: selectedDataSource || null,
           attachmentIds,
         },
         {
           onStep: (step) => {
-            setActiveAgentSteps((previous) => upsertAgentStep(previous, step))
+            streamedSteps = upsertAgentStep(streamedSteps, step)
+            setActiveAgentSteps(streamedSteps)
           },
         }
       )
@@ -951,6 +985,8 @@ export default function Chat() {
         sqlErrorMessage: response.sqlErrorMessage,
         errorCode: response.errorCode,
         fromKnowledgeBase: response.fromKnowledgeBase,
+        knowledgeStatus: response.knowledgeStatus,
+        knowledgeFragments: response.knowledgeFragments,
         agentSteps: response.agentSteps,
       })
       setMessages(prev => [...prev, assistantMessage])
@@ -963,10 +999,12 @@ export default function Chat() {
       })
       setMessages(prev => [...prev, {
         role: 'assistant',
+        agentSteps: streamedSteps,
         content: '抱歉，请求失败，请重试。错误：' +
           formatApiError(err, '请求失败')
       }])
     } finally {
+      sendingRef.current = false
       setLoading(false)
       setActiveAgentSteps([])
     }
@@ -1018,6 +1056,9 @@ export default function Chat() {
             <IconDatabase size={16} />
             <span>数据源</span>
           </Link>
+          {verifiedRole === 'ADMIN' && (
+            <Link to="/admin/analytics" className="nav-item"><IconChart size={16} /><span>数据看板</span></Link>
+          )}
         </nav>
 
         <div className="sidebar-action">
@@ -1300,9 +1341,9 @@ export default function Chat() {
             <h1>{activeSession?.title || '查询工作台'}</h1>
           </div>
           <div className="context-strip" aria-label="当前执行上下文">
-            <span className={`context-item ${useKnowledgeBase ? 'is-on' : ''}`}>
+            <span className={`context-item ${knowledgeMode !== 'OFF' ? 'is-on' : ''}`}>
               <span className="status-dot" />
-              知识库 {useKnowledgeBase ? 'ON' : 'OFF'}
+              知识库：{knowledgeModes[knowledgeMode]}
             </span>
             <span className={`context-item ${useSqlAgent ? 'is-on' : ''}`}>
               <span className="status-dot" />
@@ -1384,7 +1425,7 @@ export default function Chat() {
                           {msg.attachments.length} ATTACHMENT
                         </span>
                       )}
-                      {msg.fromKnowledgeBase && <span className="token">RAG</span>}
+                      {knowledgeOutcome(msg) && <span className="token">{knowledgeOutcome(msg)}</span>}
                       {msg.agentSteps?.length > 0 && (
                         <span className="token">AGENT</span>
                       )}
@@ -1392,7 +1433,7 @@ export default function Chat() {
                       {msg.sqlExecutionSuccess === true && (
                         <span className="inline-status success">
                           <span className="status-dot" />
-                          执行成功
+                          最近一条查询成功
                         </span>
                       )}
                     </div>
@@ -1421,7 +1462,7 @@ export default function Chat() {
                     {msg.sqlResults && msg.sqlResults.length > 0 && (
                       <div className="result-panel">
                         <div className="result-head">
-                          <span>RESULT SET</span>
+                          <span>{msg.sqlExecutionSuccess === true ? '下方 SQL 的返回行' : '已保存的返回行'}</span>
                           <span>
                             {msg.sqlResults.length} ROWS
                             {msg.sqlResultIsLegacy ? ' · LEGACY' : ''}
@@ -1465,7 +1506,7 @@ export default function Chat() {
                         <div className="sql-head">
                           <span className="sql-head-label">
                             <IconCode size={14} />
-                            GENERATED SQL
+                            {msg.sqlExecutionSuccess == null ? '生成的 SQL' : '本轮最近一次查询'}
                           </span>
                           <div className="sql-head-actions">
                             {msg.sqlExecutionSuccess === false && (
@@ -1477,13 +1518,14 @@ export default function Chat() {
                             {msg.sqlExecutionSuccess === true && (
                               <span className="sql-status success">
                                 <span className="status-dot" />
-                                EXECUTED
+                                此语句已执行
                               </span>
                             )}
                             <CopyButton text={msg.sqlGenerated} />
                           </div>
                         </div>
                         <pre><code>{msg.sqlGenerated}</code></pre>
+                        {msg.sqlExecutionSuccess === true && <p className="sql-scope-note">执行状态只对应卡片里的 SQL，不代表正文中的教学示例已运行。</p>}
                         {msg.sqlExecutionSuccess === false && msg.sqlErrorMessage && (
                           <div className="sql-error">{msg.sqlErrorMessage}</div>
                         )}
@@ -1540,16 +1582,15 @@ export default function Chat() {
             <div className="composer-head">
               <span className="composer-label">EXECUTION CONTEXT</span>
               <div className="chat-options">
-                <button
-                  type="button"
-                  className={`mode-toggle ${useKnowledgeBase ? 'active' : ''}`}
-                  onClick={() => setUseKnowledgeBase(!useKnowledgeBase)}
-                  aria-pressed={useKnowledgeBase}
-                  title="开启后，问题将先查询知识库"
-                >
-                  <IconBook size={14} />
-                  <span>知识库</span>
-                </button>
+                <label className={`mode-toggle kb-select ${knowledgeMode !== 'OFF' ? 'active' : ''}`}>
+                  <IconBook size={14} /><span>知识库：</span>
+                  <select aria-label="知识库模式" value={knowledgeMode}
+                    title="自动由模型判断；本次必查只影响下一条消息；关闭只影响当前会话。"
+                    disabled={loading || savingKnowledge || isConversationLoading}
+                    onChange={e => changeKnowledgeMode(e.target.value)}>
+                    {Object.entries(knowledgeModes).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+                  </select>
+                </label>
 
                 <button
                   type="button"
@@ -1664,7 +1705,7 @@ export default function Chat() {
                 className="send-btn"
                 onClick={handleSend}
                 disabled={
-                  loading ||
+                  loading || savingKnowledge ||
                   isConversationLoading ||
                   isUploadingAttachments ||
                   (!input.trim() && readyAttachments.length === 0) ||
@@ -1800,6 +1841,7 @@ export default function Chat() {
                 {deleteTarget.kind === 'all'
                   ? `将永久删除当前账号的全部 ${sessions.length} 个会话。已导出的本地文件不受影响。`
                   : `将永久删除 ${deleteTarget.sessionIds.length} 个会话及其全部内容。`}
+                不含对话正文的活跃和用量记录仍会保留。
               </p>
             </div>
           </div>

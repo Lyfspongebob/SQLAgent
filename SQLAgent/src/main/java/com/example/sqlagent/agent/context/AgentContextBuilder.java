@@ -88,7 +88,7 @@ public class AgentContextBuilder {
         RecentSelection selection = selectRecent(history);
         if (!selection.omitted().isEmpty()) {
             // 滚动摘要只处理没有进入原生近期窗口的消息，并增量覆盖到最后一个遗漏 ID。
-            state = summaryService.refresh(state, selection.omitted());
+            state = summaryService.refresh(request.currentUserMessageId(), state, selection.omitted());
         }
 
         Map<String, Integer> sectionTokens = new LinkedHashMap<>();

@@ -27,6 +27,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.times;
@@ -67,6 +68,7 @@ class AgentContextApiTest {
         ));
         when(deepSeekService.modelName()).thenReturn("test-context-model");
         when(deepSeekService.completeWithTools(
+                anyLong(),
                 anyList(),
                 anyList(),
                 anyDouble()
@@ -155,6 +157,7 @@ class AgentContextApiTest {
         ArgumentCaptor<List> messagesCaptor =
                 ArgumentCaptor.forClass(List.class);
         verify(deepSeekService, times(3)).completeWithTools(
+                anyLong(),
                 messagesCaptor.capture(),
                 anyList(),
                 anyDouble()
