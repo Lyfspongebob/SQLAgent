@@ -1,5 +1,7 @@
 package com.example.sqlagent.agent;
 
+import com.example.sqlagent.analytics.UsageLedger;
+import org.springframework.web.client.RestClientResponseException;
 import com.example.sqlagent.attachment.AttachmentPayload;
 import com.example.sqlagent.error.ErrorCode;
 import com.example.sqlagent.error.UpstreamServiceException;
@@ -35,7 +37,10 @@ public class DeepSeekService {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
 
-    public DeepSeekService(RestTemplate restTemplate, ObjectMapper objectMapper) {
+    private final UsageLedger ledger;
+
+    public DeepSeekService(RestTemplate restTemplate, ObjectMapper objectMapper, UsageLedger ledger) {
+        this.ledger = ledger;
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
     }
@@ -44,7 +49,7 @@ public class DeepSeekService {
      * 纯文本模型调用，当前只用于生成滚动摘要等内部控制面任务。
      * 用户对话和工具循环统一走 {@link #completeWithTools}，以保留 tool_calls 与 token usage。
      */
-    public String chat(List<Map<String, String>> messages, double temperature) {
+    public String chat(long turnId, List<Map<String, String>> messages, double temperature) {
         List<Map<String, Object>> richMessages = new ArrayList<>();
         for (Map<String, String> message : messages) {
             Map<String, Object> rich = new LinkedHashMap<>();
@@ -52,7 +57,7 @@ public class DeepSeekService {
             rich.put("content", message.get("content"));
             richMessages.add(rich);
         }
-        return chatRich(richMessages, temperature);
+        return chatRich(turnId, richMessages, temperature);
     }
 
     /**
@@ -64,6 +69,7 @@ public class DeepSeekService {
      * 3. 返回 API 的真实 token usage，供 Agent Run 和上下文快照审计。</p>
      */
     public AgentCompletion completeWithTools(
+            long turnId,
             List<Map<String, Object>> messages,
             List<Map<String, Object>> tools,
             double temperature
@@ -74,7 +80,16 @@ public class DeepSeekService {
                     tools,
                     temperature
             );
-            JsonNode responseJson = post(requestBody);
+            // V4 thinking + tools requires replaying the full provider reasoning of earlier assistant
+            // messages. This agent deliberately stores compact history, not reasoning, and a forced
+            // retrieval inserts a client-side tool call. Use non-thinking only when replay is needed.
+            boolean offeringTools = tools != null && !tools.isEmpty();
+            boolean replaysHistory = messages.stream().anyMatch(m -> "tool".equals(m.get("role"))
+                    || ("assistant".equals(m.get("role")) && (offeringTools || m.get("tool_calls") != null)));
+            if (replaysHistory && model != null && (model.startsWith("deepseek-v4-") || model.equals("deepseek-flash"))) {
+                requestBody.putObject("thinking").put("type", "disabled");
+            }
+            JsonNode responseJson = post(turnId, offeringTools ? "DECISION" : "FINAL_ANSWER", requestBody);
             JsonNode message = responseJson
                     .path("choices")
                     .path(0)
@@ -101,9 +116,9 @@ public class DeepSeekService {
                     content,
                     toolCalls,
                     new TokenUsage(
-                            usage.path("prompt_tokens").asInt(0),
-                            usage.path("completion_tokens").asInt(0),
-                            usage.path("total_tokens").asInt(0)
+                            reportedInt(usage, "prompt_tokens"),
+                            reportedInt(usage, "completion_tokens"),
+                            reportedInt(usage, "total_tokens")
                     )
             );
         } catch (Exception exception) {
@@ -117,14 +132,14 @@ public class DeepSeekService {
         }
     }
 
-    private String chatRich(List<Map<String, Object>> messages, double temperature) {
+    private String chatRich(long turnId, List<Map<String, Object>> messages, double temperature) {
         try {
             ObjectNode requestBody = buildRequestBody(
                     messages,
                     List.of(),
                     temperature
             );
-            JsonNode responseJson = post(requestBody);
+            JsonNode responseJson = post(turnId, "SUMMARY", requestBody);
 
             JsonNode content = responseJson
                     .path("choices")
@@ -189,7 +204,7 @@ public class DeepSeekService {
         return requestBody;
     }
 
-    private JsonNode post(ObjectNode requestBody) throws Exception {
+    private JsonNode post(long turnId, String purpose, ObjectNode requestBody) throws Exception {
         org.springframework.http.HttpHeaders headers =
                 new org.springframework.http.HttpHeaders();
         headers.set("Authorization", "Bearer " + apiKey);
@@ -201,8 +216,28 @@ public class DeepSeekService {
                         headers
                 );
 
-        String response = restTemplate.postForObject(apiUrl, entity, String.class);
-        return objectMapper.readTree(response);
+        var attempt = ledger.begin(turnId, "DEEPSEEK", purpose, model, null);
+        JsonNode json;
+        try {
+            json = objectMapper.readTree(restTemplate.postForObject(apiUrl, entity, String.class));
+        } catch (Exception failure) {
+            // Some HTTP error bodies also carry a usage receipt. Never store the raw body.
+            JsonNode error = null;
+            if (failure instanceof RestClientResponseException upstream) {
+                try { error = objectMapper.readTree(upstream.getResponseBodyAsString()); }
+                catch (Exception ignored) { /* No parseable receipt. */ }
+            }
+            ledger.deepSeek(attempt, error, true, purpose);
+            throw failure;
+        }
+        boolean invalid = json == null || !json.path("choices").isArray() || json.path("choices").isEmpty();
+        JsonNode message = invalid ? null : json.path("choices").path(0).path("message");
+        // A decision that immediately answers is one real call, not a decision plus an invented call.
+        boolean answered = !invalid && message.path("tool_calls").isEmpty()
+                && message.path("content").isTextual() && !message.path("content").asText().isBlank();
+        ledger.deepSeek(attempt, json, invalid, "DECISION".equals(purpose) && answered ? "FINAL_ANSWER" : purpose);
+        if (invalid) throw new IllegalStateException("模型响应中没有 choices");
+        return json;
     }
 
     private Map<String, Object> textMessage(String role, String content) {
@@ -310,13 +345,18 @@ public class DeepSeekService {
     ) {
     }
 
+    private static Integer reportedInt(JsonNode usage, String field) {
+        Long value = UsageLedger.reportedTokens(usage, field);
+        return value == null || value > Integer.MAX_VALUE ? null : value.intValue();
+    }
+
     public record TokenUsage(
-            int promptTokens,
-            int completionTokens,
-            int totalTokens
+            Integer promptTokens,
+            Integer completionTokens,
+            Integer totalTokens
     ) {
         public static TokenUsage empty() {
-            return new TokenUsage(0, 0, 0);
+            return new TokenUsage(null, null, null);
         }
     }
 

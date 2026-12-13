@@ -4,6 +4,7 @@ import com.example.sqlagent.attachment.AttachmentKind;
 import com.example.sqlagent.attachment.AttachmentPayload;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.sqlagent.analytics.UsageLedger;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestTemplate;
 
@@ -19,7 +20,7 @@ class DeepSeekServiceAttachmentTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final DeepSeekService service = new DeepSeekService(
             mock(RestTemplate.class),
-            objectMapper
+            objectMapper, mock(UsageLedger.class)
     );
 
     @Test

@@ -38,7 +38,7 @@ class AgentRunnerTest {
                 objectMapper,
                 estimator,
                 properties,
-                persistence
+                persistence, mock(com.example.sqlagent.analytics.UsageLedger.class)
         );
 
         when(persistence.captureContext(
@@ -63,6 +63,7 @@ class AgentRunnerTest {
             return observation;
         });
         when(deepSeekService.completeWithTools(
+                anyLong(),
                 anyList(),
                 anyList(),
                 anyDouble()
@@ -101,10 +102,10 @@ class AgentRunnerTest {
                                 )
                         )),
                         List.of(listTool),
-                        new AgentToolContext(7L, 20L, null, state),
+                        new AgentToolContext(7L, 20L, 42L, null, state),
                         24_000,
                         Map.of("system", 10),
-                        streamed::add
+                        streamed::add, null
                 )
         );
 
@@ -116,6 +117,7 @@ class AgentRunnerTest {
                         && "completed".equals(step.getStatus())));
         assertFalse(streamed.isEmpty());
         verify(deepSeekService, times(2)).completeWithTools(
+                anyLong(),
                 anyList(),
                 anyList(),
                 anyDouble()
@@ -137,7 +139,7 @@ class AgentRunnerTest {
                 objectMapper,
                 estimator,
                 properties,
-                persistence
+                persistence, mock(com.example.sqlagent.analytics.UsageLedger.class)
         );
 
         when(persistence.captureContext(
@@ -170,6 +172,7 @@ class AgentRunnerTest {
                         "function"
                 );
         when(deepSeekService.completeWithTools(
+                anyLong(),
                 anyList(),
                 anyList(),
                 anyDouble()
@@ -207,10 +210,10 @@ class AgentRunnerTest {
                                 )
                         )),
                         List.of(listTool),
-                        new AgentToolContext(7L, 20L, null, state),
+                        new AgentToolContext(7L, 20L, 42L, null, state),
                         24_000,
                         Map.of("system", 10),
-                        streamed::add
+                        streamed::add, null
                 )
         );
 
@@ -221,6 +224,7 @@ class AgentRunnerTest {
         assertTrue(response.steps().stream()
                 .anyMatch(step -> "重复查询已阻止".equals(step.getSummary())));
         verify(deepSeekService, times(3)).completeWithTools(
+                anyLong(),
                 anyList(),
                 anyList(),
                 anyDouble()

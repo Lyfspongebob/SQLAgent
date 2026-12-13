@@ -1,6 +1,8 @@
 package com.example.sqlagent.agent.tool;
 
 import lombok.Data;
+import com.example.sqlagent.agent.KnowledgeEvidence;
+import com.example.sqlagent.agent.DatabaseEvidence;
 
 import java.util.List;
 import java.util.Map;
@@ -13,12 +15,16 @@ import java.util.Map;
  */
 @Data
 public class AgentExecutionState {
+    private final KnowledgeEvidence evidence = new KnowledgeEvidence();
+    private DatabaseEvidence databaseEvidence;
     private String sqlGenerated;
     private List<Map<String, Object>> sqlResults;
     private Boolean sqlExecutionSuccess;
     private String sqlErrorMessage;
     private String errorCode;
     private Boolean fromKnowledgeBase;
+    private String knowledgeStatus;
+    private int knowledgeFragments;
     private String knowledgeBaseContent;
     private String knowledgeBaseError;
 }

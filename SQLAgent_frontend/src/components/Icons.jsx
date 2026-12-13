@@ -58,6 +58,10 @@ export function IconDatabase({ size = 18, ...props }) {
   )
 }
 
+export function IconChart({ size = 18, ...props }) {
+  return <Svg size={size} {...props}><path d="M3 3v18h18M8 16v-4m5 4V6m5 10V9" /></Svg>
+}
+
 export function IconBook({ size = 18, ...props }) {
   return (
     <Svg size={size} {...props}>

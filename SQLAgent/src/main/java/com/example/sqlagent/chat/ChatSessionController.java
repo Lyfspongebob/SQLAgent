@@ -70,6 +70,14 @@ public class ChatSessionController {
     /**
      * 更新会话标题
      */
+    public record KnowledgePreference(@jakarta.validation.constraints.NotNull Boolean disabled) {}
+
+    @PutMapping("/session/{sessionId}/knowledge")
+    public ApiResponse<ChatSession> setKnowledgePreference(@PathVariable Long sessionId,
+            @jakarta.validation.Valid @RequestBody KnowledgePreference preference) {
+        return ApiResponse.success(chatSessionService.setKnowledgeDisabled(sessionId, preference.disabled()));
+    }
+
     @PutMapping("/session/{sessionId}")
     public ResponseEntity<ApiResponse<ChatSession>> updateSessionTitle(
             @PathVariable Long sessionId,

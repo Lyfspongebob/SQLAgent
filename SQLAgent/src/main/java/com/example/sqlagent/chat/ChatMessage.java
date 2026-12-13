@@ -77,6 +77,12 @@ public class ChatMessage {
     @Column(name = "from_knowledge_base")
     private Boolean fromKnowledgeBase;
 
+    @Column(name = "knowledge_status", length = 16)
+    private String knowledgeStatus;
+
+    @Column(name = "knowledge_fragments")
+    private Integer knowledgeFragments;
+
     @Column(name = "agent_trace", columnDefinition = "LONGTEXT")
     private String agentTrace;
 

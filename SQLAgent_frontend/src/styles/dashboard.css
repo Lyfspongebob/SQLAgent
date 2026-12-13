@@ -1,0 +1,64 @@
+.da-page { height: 100%; overflow-y: auto; color: var(--text); background: var(--canvas); }
+.da-nav, .da-title, .da-section-head, .da-actions, .da-brand, .da-filter, .da-pager, .da-axis, .da-crumbs { display: flex; align-items: center; gap: 12px; }
+.da-nav { min-height: 64px; padding: 8px max(20px, calc((100vw - 1280px)/2)); justify-content: space-between; border-bottom: 1px solid var(--border); background: var(--surface); }
+.da-brand span:not(.brand-mark), .da-title p, .da-note, .da-pager, .da-axis { color: var(--text-secondary); }
+.da-actions a, .da-drill { color: var(--accent-strong); font-weight: 600; }
+.da-actions a:hover, .da-drill:hover, .da-crumbs button:hover { text-decoration: underline; }
+.da-main { max-width: 1320px; margin: auto; padding: 36px 20px 60px; }
+.da-title, .da-section-head, .da-axis { justify-content: space-between; flex-wrap: wrap; }
+.da-title h1 { margin: 2px 0; font-size: clamp(26px, 3vw, 38px); letter-spacing: -.025em; }
+.da-page .da-kicker { color: var(--accent-strong); font: 600 11px/1.6 var(--font-mono); letter-spacing: .12em; }
+.da-page button:not(.theme-toggle) { cursor: pointer; }
+.da-page button:disabled { opacity: .45; cursor: not-allowed; }
+.da-switch { display: flex; background: var(--inset); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px; }
+.da-switch button, .da-btn, .da-pager button, .da-metric-select select, .da-filter input { padding: 8px 12px; min-height: 40px; border-radius: var(--radius-xs); }
+.da-switch button, .da-drill, .da-crumbs button { background: transparent; }
+.da-switch button[aria-pressed='true'] { background: var(--action); color: var(--on-action); }
+.da-btn, .da-pager button, .da-metric-select select, .da-filter input { border: 1px solid var(--border); background: var(--surface-raised); }
+.da-btn:hover, .da-pager button:not(:disabled):hover { border-color: var(--accent); }
+.da-notice { background: var(--accent-soft); color: var(--accent-strong); border-left: 3px solid var(--accent); border-radius: 4px; margin: 23px 0 20px; padding: 11px 16px; }
+.da-cards { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; }
+.da-card, .da-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px; min-width: 0; }
+.da-card h2 { font-size: 14px; font-weight: 550; color: var(--text-secondary); }
+.da-card strong, .da-search-count strong { display: block; margin: 6px 0; font: 600 clamp(24px, 2.7vw, 38px)/1.25 var(--font-mono); overflow-wrap: anywhere; }
+.da-card p, .da-note, .da-ledger-line, .da-axis { font-size: 13px; }
+.da-card p, .da-ledger-line { color: var(--text-secondary); }
+.da-emphasis { background: var(--accent-soft); border-color: var(--accent); }
+.da-emphasis strong { color: var(--accent-strong); }
+.da-ledger-line { margin: 12px 2px 24px; }
+.da-charts { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr); gap: 16px; }
+.da-panel h2 { font-size: 21px; font-weight: 650; }
+.da-metric-select select { color: var(--text); }
+.da-plot { height: 132px; display: flex; align-items: stretch; gap: clamp(3px, 1.2vw, 12px); margin-top: 12px; padding: 0 6px; border-bottom: 1px solid var(--border-strong); background: repeating-linear-gradient(to top, transparent 0, transparent 31px, var(--border) 32px, transparent 33px); }
+.da-bar-slot { min-width: 0; flex: 1; display: flex; align-items: flex-end; justify-content: center; }
+.da-bar { display: block; width: 72%; max-width: 48px; background: var(--accent); border-radius: 3px 3px 0 0; }
+.da-bar-slot.not-tracked .da-bar { background: transparent; border-bottom: 2px dashed var(--text-muted); }
+.da-axis { margin: 7px 0; font-family: var(--font-mono); }
+.da-days summary { width: fit-content; cursor: pointer; padding: 8px 0; color: var(--accent-strong); }
+.da-search-count { display: flex; align-items: baseline; gap: 8px; }
+.da-search-count span { color: var(--text-secondary); }
+.da-facts { margin: 6px 0 13px; }
+.da-facts div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.da-facts dd, .da-scroll td, .da-scroll th { font-variant-numeric: tabular-nums; }
+.da-explorer { margin-top: 16px; }
+.da-crumbs { flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.da-crumbs button, .da-drill { padding: 5px 0; color: var(--accent-strong); }
+.da-filter { gap: 8px; flex-wrap: wrap; }
+.da-filter input { min-width: 0; width: min(205px, 100%); }
+.da-scroll { overflow-x: auto; margin-top: 12px; }
+.da-scroll table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+.da-scroll th, .da-scroll td { border-bottom: 1px solid var(--border); white-space: nowrap; padding: 10px 9px; vertical-align: top; }
+.da-scroll tbody th { font-weight: 550; }
+.da-scroll thead th { font-size: 12px; color: var(--text-secondary); background: var(--inset); }
+.da-scroll small { display: block; font-size: 12px; font-weight: normal; color: var(--text-secondary); }
+.da-scroll .da-id { max-width: 265px; white-space: normal; overflow-wrap: anywhere; }
+.da-pager { justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+.da-empty { margin: 12px 0; padding: 24px 12px; text-align: center; color: var(--text-secondary); background: var(--inset); border-radius: var(--radius-sm); }
+@media(max-width: 900px) { .da-cards { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width: 680px) { .da-main { padding: 20px 12px 36px; } .da-charts { grid-template-columns: minmax(0,1fr); } .da-nav,.da-card,.da-panel { padding: 14px; } .da-cards { gap: 8px; } .da-title .da-actions { gap: 6px; flex-wrap: wrap; } .da-actions button,.da-pager button,.da-drill,.da-filter input,.da-metric-select select { min-height: 44px; } .da-switch button { padding: 6px 9px; } }
+
+.da-bar { overflow: hidden; }
+.da-bar-output { display: block; background: var(--signal); }
+.da-key span { margin-right: 8px; }
+.da-key span::before { content: ''; display: inline-block; height: 9px; width: 9px; margin-right: 4px; background: var(--accent); }
+.da-key span:nth-child(2)::before { background: var(--signal); }

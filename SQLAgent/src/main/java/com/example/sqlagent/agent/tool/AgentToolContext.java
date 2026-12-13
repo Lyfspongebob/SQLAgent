@@ -9,6 +9,7 @@ package com.example.sqlagent.agent.tool;
 public record AgentToolContext(
         long userId,
         Long sessionId,
+        long turnId,
         Long dataSourceConfigId,
         AgentExecutionState state
 ) {

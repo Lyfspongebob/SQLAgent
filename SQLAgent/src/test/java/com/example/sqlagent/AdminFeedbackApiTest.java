@@ -18,7 +18,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @ActiveProfiles("test")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "admin.registration-key=test-admin-registration-key",
+        "spring.datasource.url=jdbc:h2:mem:admin_feedback;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"})
 class AdminFeedbackApiTest {
     private static final String ADMIN_KEY = "test-admin-registration-key";
 

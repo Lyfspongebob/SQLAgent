@@ -2,6 +2,7 @@ package com.example.sqlagent.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.sqlagent.analytics.UsageLedger;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -16,12 +17,27 @@ import static org.mockito.Mockito.*;
 
 class DeepSeekServiceToolCallTest {
     @Test
+    void aNoToolFollowupWithOnlyOrdinaryTextHistoryKeepsTheConfiguredThinkingDefault() {
+        var template = new RestTemplate(); var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(template).build();
+        var service = new DeepSeekService(template, new ObjectMapper(), mock(UsageLedger.class));
+        ReflectionTestUtils.setField(service, "model", "deepseek-flash");
+        ReflectionTestUtils.setField(service, "apiUrl", "http://localhost/model");
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("http://localhost/model"))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath("$.thinking").doesNotExist())
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        "{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}", org.springframework.http.MediaType.APPLICATION_JSON));
+        var answer = service.completeWithTools(42L, List.of(Map.of("role","assistant","content","plain history"),
+                Map.of("role","user","content","followup")), List.of(), .2);
+        assertEquals("OK", answer.content()); server.verify();
+    }
+
+    @Test
     void sendsToolDefinitionsAndParsesToolCalls() throws Exception {
         ObjectMapper objectMapper = new ObjectMapper();
         RestTemplate restTemplate = mock(RestTemplate.class);
         DeepSeekService service = new DeepSeekService(
                 restTemplate,
-                objectMapper
+                objectMapper, mock(UsageLedger.class)
         );
         ReflectionTestUtils.setField(service, "apiKey", "test");
         ReflectionTestUtils.setField(
@@ -68,7 +84,7 @@ class DeepSeekServiceToolCallTest {
         ));
 
         DeepSeekService.AgentCompletion completion =
-                service.completeWithTools(
+                service.completeWithTools(42L,
                         List.of(Map.of("role", "user", "content", "test")),
                         tools,
                         0.2

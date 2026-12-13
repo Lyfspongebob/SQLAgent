@@ -18,6 +18,7 @@ import java.util.List;
 
 @Data
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(
         name = "chat_sessions",
         indexes = @Index(
@@ -77,6 +78,9 @@ public class ChatSession {
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     private List<AgentContextState> agentContextStates = new ArrayList<>();
+
+    @Column(name = "knowledge_base_disabled", nullable = false, columnDefinition = "boolean default false")
+    private boolean knowledgeBaseDisabled;
 
     @Column(length = 200)
     private String title;

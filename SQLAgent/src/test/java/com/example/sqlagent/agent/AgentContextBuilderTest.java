@@ -96,7 +96,7 @@ class AgentContextBuilderTest {
         state.setSessionId(20L);
         state.setContextVersion(2);
         state.setSummaryVersion(1);
-        when(summaryService.refresh(any(), anyList())).thenReturn(state);
+        when(summaryService.refresh(org.mockito.ArgumentMatchers.anyLong(), any(), anyList())).thenReturn(state);
 
         AgentContextBuilder builder = new AgentContextBuilder(
                 messageRepository,
@@ -151,6 +151,6 @@ class AgentContextBuilderTest {
                 });
         assertThat(bundle.estimatedInputTokens())
                 .isLessThanOrEqualTo(properties.initialBuildBudget());
-        verify(summaryService).refresh(any(), anyList());
+        verify(summaryService).refresh(org.mockito.ArgumentMatchers.anyLong(), any(), anyList());
     }
 }

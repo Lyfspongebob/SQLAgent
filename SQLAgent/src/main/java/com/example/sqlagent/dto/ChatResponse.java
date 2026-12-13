@@ -20,6 +20,8 @@ public class ChatResponse {
     private String sqlErrorMessage;
     private String errorCode;
     private Boolean fromKnowledgeBase;
+    private String knowledgeStatus;
+    private Integer knowledgeFragments;
     private String knowledgeBaseContent;
     private String knowledgeBaseError;
     private List<AgentStepResponse> agentSteps;

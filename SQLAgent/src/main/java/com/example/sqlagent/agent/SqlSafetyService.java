@@ -13,9 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.sql.DataSource;
-import java.math.BigDecimal;
 import java.sql.*;
-import java.time.temporal.TemporalAccessor;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -124,7 +122,8 @@ public class SqlSafetyService {
         int safeRows = Math.max(1, Math.min(maxQueryRows, 1_000));
         int safeCellChars = Math.max(100, Math.min(maxCellChars, 20_000));
         List<Map<String, Object>> rows = new ArrayList<>();
-        boolean truncated = false;
+        List<String> columns = new ArrayList<>();
+        boolean truncated = false, cellsAbbreviated = false;
         long startedAt = System.nanoTime();
 
         try (Connection connection = dataSource.getConnection()) {
@@ -143,25 +142,20 @@ public class SqlSafetyService {
                 try (ResultSet resultSet = statement.executeQuery()) {
                     ResultSetMetaData metadata = resultSet.getMetaData();
                     int columnCount = metadata.getColumnCount();
+                    Set<String> usedNames = new HashSet<>();
+                    for (int index = 1; index <= columnCount; index++) {
+                        columns.add(uniqueName(metadata.getColumnLabel(index), usedNames));
+                    }
                     while (resultSet.next()) {
                         if (rows.size() >= safeRows) {
                             truncated = true;
                             break;
                         }
                         Map<String, Object> row = new LinkedHashMap<>();
-                        Set<String> usedNames = new HashSet<>();
                         for (int index = 1; index <= columnCount; index++) {
-                            String name = uniqueName(
-                                    metadata.getColumnLabel(index),
-                                    usedNames
-                            );
-                            row.put(
-                                    name,
-                                    normalizeValue(
-                                            resultSet.getObject(index),
-                                            safeCellChars
-                                    )
-                            );
+                            BoundedCell cell = normalizeValue(resultSet.getObject(index), safeCellChars);
+                            cellsAbbreviated |= cell.abbreviated();
+                            row.put(columns.get(index - 1), cell.value());
                         }
                         rows.add(row);
                     }
@@ -178,8 +172,9 @@ public class SqlSafetyService {
 
         return new ExecutionResult(
                 analysis.sql(),
+                List.copyOf(columns),
                 List.copyOf(rows),
-                truncated,
+                truncated, cellsAbbreviated,
                 (System.nanoTime() - startedAt) / 1_000_000L
         );
     }
@@ -217,42 +212,29 @@ public class SqlSafetyService {
         return name;
     }
 
-    private Object normalizeValue(Object value, int limit) {
-        if (value == null
-                || value instanceof Number
-                || value instanceof Boolean) {
-            return value;
-        }
-        if (value instanceof String text) {
-            return truncate(text, limit);
-        }
-        if (value instanceof byte[] bytes) {
-            return "[binary " + bytes.length + " bytes]";
-        }
+    private record BoundedCell(Object value, boolean abbreviated) {}
+
+    private BoundedCell normalizeValue(Object value, int limit) {
+        if (value == null || value instanceof Number || value instanceof Boolean) return new BoundedCell(value, false);
+        if (value instanceof byte[] bytes) return new BoundedCell("[binary " + bytes.length + " bytes]", true);
         if (value instanceof Blob blob) {
+            try { return new BoundedCell("[blob " + blob.length() + " bytes]", true); }
+            catch (SQLException ignored) { return new BoundedCell("[blob]", true); }
+        }
+        if (value instanceof Clob clob) {
             try {
-                return "[blob " + blob.length() + " bytes]";
-            } catch (SQLException ignored) {
-                return "[blob]";
-            }
+                long length = clob.length();
+                String text = clob.getSubString(1, (int) Math.min(length, (long) limit + 1));
+                return boundedText(text, limit);
+            } catch (SQLException ignored) { return new BoundedCell("[clob]", true); }
         }
-        if (value instanceof java.sql.Date
-                || value instanceof java.sql.Time
-                || value instanceof java.sql.Timestamp
-                || value instanceof TemporalAccessor
-                || value instanceof UUID) {
-            return value.toString();
-        }
-        if (value instanceof BigDecimal decimal) {
-            return decimal.toPlainString();
-        }
-        return truncate(String.valueOf(value), limit);
+        return boundedText(String.valueOf(value), limit);
     }
 
-    private String truncate(String text, int limit) {
-        return text.length() <= limit
-                ? text
-                : text.substring(0, limit) + "...";
+    private BoundedCell boundedText(String text, int limit) {
+        if (text.length() <= limit) return new BoundedCell(text, false);
+        int end = Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit;
+        return new BoundedCell(text.substring(0, end) + "...", true);
     }
 
     private ValidationException validation(String message) {
@@ -278,8 +260,10 @@ public class SqlSafetyService {
 
     public record ExecutionResult(
             String sql,
+            List<String> columns,
             List<Map<String, Object>> rows,
             boolean truncated,
+            boolean cellsAbbreviated,
             long elapsedMs
     ) {
     }

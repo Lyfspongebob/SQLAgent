@@ -24,6 +24,8 @@ public class ChatMessageResponse {
     private String sqlResultFormat;
     private Boolean sqlExecutionSuccess;
     private Boolean fromKnowledgeBase;
+    private String knowledgeStatus;
+    private Integer knowledgeFragments;
     private List<AttachmentResponse> attachments;
     private List<AgentStepResponse> agentSteps;
     private String agentRunId;

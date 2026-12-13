@@ -111,7 +111,10 @@ deepseek:
 # ZhipuAI Knowledge Base Configuration
 zhipu:
   api-key: ${ZHIPU_API_KEY:}
-  knowledge-base-id: ${ZHIPU_KNOWLEDGE_BASE_ID:}
+  knowledge-base-id: ${ZHIPU_KNOWLEDGE_BASE_ID:1907606069656588288}
+  # Briefly describe the corpus behind this ID, not how the agent should behave.
+  knowledge-base-description: ${ZHIPU_KNOWLEDGE_BASE_DESCRIPTION:"收录《数据库原理及应用MySQL版在线实训版》，用于查阅数据库原理、MySQL 查询和教材实训案例。"}
+  max-searches-per-turn: ${ZHIPU_MAX_SEARCHES_PER_TURN:3}
   retrieval-url: ${ZHIPU_RETRIEVAL_URL:https://open.bigmodel.cn/api/llm-application/open/knowledge/retrieve}
   top-k: ${ZHIPU_TOP_K:5}
   top-n: ${ZHIPU_TOP_N:20}

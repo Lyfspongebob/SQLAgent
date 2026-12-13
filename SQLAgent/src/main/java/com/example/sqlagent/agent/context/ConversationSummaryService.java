@@ -41,6 +41,7 @@ public class ConversationSummaryService {
     }
 
     public AgentContextState refresh(
+            long turnId,
             AgentContextState state,
             List<ChatMessage> omittedMessages
     ) {
@@ -69,6 +70,7 @@ public class ConversationSummaryService {
             // 摘要调用不携带工具，只做压缩；输出会再次按 summaryTokens 截断，
             // 防止供应商返回超过上下文预算的长摘要。
             summary = deepSeekService.chat(
+                    turnId,
                     summaryMessages(previousSummary, transcript),
                     0.1
             );

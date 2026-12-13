@@ -118,6 +118,9 @@ export const chatApi = {
   updateSessionsPinned(sessionIds, pinned) {
     return api.put('/chat/sessions/batch/pin', { sessionIds, pinned })
   },
+  updateKnowledgePreference(sessionId, disabled) {
+    return api.put(`/chat/session/${sessionId}/knowledge`, { disabled })
+  },
   updateSessionTitle(sessionId, title) {
     return api.put(`/chat/session/${sessionId}`, { title })
   },

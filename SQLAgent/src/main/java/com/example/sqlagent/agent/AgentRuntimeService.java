@@ -75,7 +75,7 @@ public class AgentRuntimeService {
             Long sessionId,
             Long currentUserMessageId,
             String userMessage,
-            boolean useKnowledgeBase,
+            KnowledgeMode knowledgeMode,
             boolean useSqlAgent,
             Long dataSourceConfigId,
             List<AttachmentPayload> currentAttachments,
@@ -83,6 +83,7 @@ public class AgentRuntimeService {
     ) {
         // 工具列表由当前请求模式决定：文档与 SQL 校验始终可用，
         // 数据源工具和知识库工具按本轮配置动态加入。
+        boolean useKnowledgeBase = knowledgeMode != KnowledgeMode.OFF;
         List<AgentTool> enabledTools = enabledTools(
                 useKnowledgeBase,
                 dataSourceConfigId
@@ -130,9 +131,11 @@ public class AgentRuntimeService {
         // AgentExecutionState 只属于本轮工具调用，用来收集 SQL、知识库结果等
         // 结构化输出；跨轮任务状态则由 Run 的 workingMemory 持久化。
         AgentExecutionState executionState = new AgentExecutionState();
+        executionState.setKnowledgeStatus(useKnowledgeBase ? "NOT_USED" : "OFF");
         AgentToolContext toolContext = new AgentToolContext(
                 userId,
                 sessionId,
+                currentUserMessageId,
                 dataSourceConfigId,
                 executionState
         );
@@ -149,7 +152,8 @@ public class AgentRuntimeService {
                             toolContext,
                             contextProperties.effectiveInputBudget(),
                             context.sectionTokens(),
-                            stepListener
+                            stepListener,
+                            knowledgeMode == KnowledgeMode.REQUIRED ? userMessage : null
                     )
             );
             persistence.complete(
@@ -191,6 +195,8 @@ public class AgentRuntimeService {
                 .sqlErrorMessage(finalState.getSqlErrorMessage())
                 .errorCode(finalState.getErrorCode())
                 .fromKnowledgeBase(finalState.getFromKnowledgeBase())
+                .knowledgeStatus(finalState.getKnowledgeStatus())
+                .knowledgeFragments(finalState.getKnowledgeFragments())
                 .knowledgeBaseContent(finalState.getKnowledgeBaseContent())
                 .knowledgeBaseError(finalState.getKnowledgeBaseError())
                 .agentSteps(result.steps())
@@ -219,6 +225,7 @@ public class AgentRuntimeService {
         if (dataSourceConfigId != null) {
             enabledNames.add("inspect_database_schema");
             enabledNames.add("execute_readonly_sql");
+            enabledNames.add(DatabaseEvidence.READ);
         }
         if (useKnowledgeBase) {
             enabledNames.add("search_knowledge_base");

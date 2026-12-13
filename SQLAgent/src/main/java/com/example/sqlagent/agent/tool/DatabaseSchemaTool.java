@@ -34,7 +34,7 @@ public class DatabaseSchemaTool implements AgentTool {
     @Override
     public String description() {
         return "读取当前用户所选数据源的真实表、字段和类型。"
-                + "可以传 table_name 只查看一张表，也可以不传查看全部表。";
+                + "可以传 table_name 只查看一张表，也可以不传查看全部表；相同范围默认复用本轮快照。";
     }
 
     @Override
@@ -45,6 +45,7 @@ public class DatabaseSchemaTool implements AgentTool {
         ObjectNode tableName = properties.putObject("table_name");
         tableName.put("type", "string");
         tableName.put("description", "可选，表名或视图名；不传则读取全部");
+        properties.putObject("refresh").put("type", "boolean").put("description", "仅在确需更新快照时设为 true；同一范围最多刷新一次");
         schema.putArray("required");
         return schema;
     }
@@ -89,10 +90,10 @@ public class DatabaseSchemaTool implements AgentTool {
                             + "；返回 " + schema.length() + " 字符"
             );
         } catch (Exception exception) {
-            return AgentToolResult.failure(
+            return AgentToolResult.databaseFailure(
                     "读取数据库结构失败：" + exception.getMessage(),
                     "读取数据库结构失败",
-                    exception.getMessage()
+                    exception
             );
         }
     }

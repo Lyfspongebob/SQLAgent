@@ -169,12 +169,12 @@ export default function SharedConversation() {
                           <div className="sql-head">
                             <span className="sql-head-label">
                               <IconDatabase size={14} />
-                              SHARED SQL
+                              {message.sqlExecutionSuccess == null ? '分享的 SQL' : '本轮最近一次查询'}
                             </span>
                             {message.sqlExecutionSuccess === true && (
                               <span className="sql-status success">
                                 <span className="status-dot" />
-                                EXECUTED
+                                此语句已执行
                               </span>
                             )}
                           </div>

@@ -28,6 +28,7 @@ class ConversationSummaryServiceTest {
         AgentTokenEstimator estimator = new AgentTokenEstimator(properties);
 
         when(deepSeekService.chat(
+                anyLong(),
                 org.mockito.ArgumentMatchers.<List<
                         java.util.Map<String, String>>>any(),
                 org.mockito.ArgumentMatchers.anyDouble()
@@ -60,7 +61,7 @@ class ConversationSummaryServiceTest {
                 properties,
                 estimator
         );
-        AgentContextState result = service.refresh(state, List.of(message));
+        AgentContextState result = service.refresh(42L, state, List.of(message));
 
         assertThat(result.getRollingSummary())
                 .contains("历史对话压缩")

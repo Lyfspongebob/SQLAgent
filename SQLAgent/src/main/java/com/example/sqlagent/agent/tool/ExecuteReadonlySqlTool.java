@@ -9,8 +9,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-
 /**
  * 受控数据库执行工具。
  *
@@ -44,7 +42,7 @@ public class ExecuteReadonlySqlTool implements AgentTool {
 
     @Override
     public String description() {
-        return "在用户数据源上执行单条只读 SELECT。"
+        return "在用户数据源上执行单条只读 SELECT；相同 SQL 默认复用本轮快照。"
                 + "只能执行 SELECT；INSERT/UPDATE/DELETE/DDL 永远会被拒绝。";
     }
 
@@ -56,6 +54,7 @@ public class ExecuteReadonlySqlTool implements AgentTool {
         ObjectNode sql = properties.putObject("sql");
         sql.put("type", "string");
         sql.put("description", "单条只读 SELECT SQL");
+        properties.putObject("refresh").put("type", "boolean").put("description", "仅在确需最新数据时设为 true；相同 SQL 最多刷新一次");
         schema.putArray("required").add("sql");
         return schema;
     }
@@ -65,8 +64,14 @@ public class ExecuteReadonlySqlTool implements AgentTool {
             AgentToolContext context,
             JsonNode arguments
     ) {
+        String sql = arguments.path("sql").asText("");
+        context.state().setSqlGenerated(sql);
+        context.state().setSqlResults(null);
+        context.state().setSqlExecutionSuccess(false);
+        context.state().setSqlErrorMessage(null);
         // 数据源归属由当前用户和本轮数据源 ID 共同决定，防止模型传入他人数据源。
         if (context.dataSourceConfigId() == null) {
+            context.state().setSqlErrorMessage("没有选择数据源");
             return AgentToolResult.failure(
                     "{\"error\":\"没有选择数据源\"}",
                     "无法执行 SQL",
@@ -81,6 +86,7 @@ public class ExecuteReadonlySqlTool implements AgentTool {
                 )
                 .orElse(null);
         if (config == null) {
+            context.state().setSqlErrorMessage("数据源不存在或无权使用");
             return AgentToolResult.failure(
                     "{\"error\":\"数据源不存在或无权使用\"}",
                     "SQL 执行失败",
@@ -88,28 +94,25 @@ public class ExecuteReadonlySqlTool implements AgentTool {
             );
         }
 
-        String sql = arguments.path("sql").asText("");
         try {
             SqlSafetyService.ExecutionResult execution =
                     safetyService.executeReadOnly(config, sql);
             ObjectNode result = objectMapper.createObjectNode();
             result.put("sql", execution.sql());
-            result.put("truncated", execution.truncated());
+            result.put("source_truncated", execution.truncated());
+            result.set("columns", objectMapper.valueToTree(execution.columns()));
             result.put("elapsed_ms", execution.elapsedMs());
-            result.put("rows_total", execution.rows().size());
-            List<java.util.Map<String, Object>> modelRows =
-                    execution.rows().stream()
-                            .limit(Math.max(1, maxToolResultRows))
-                            .toList();
-            result.put("rows_returned_to_model", modelRows.size());
-            result.set(
-                    "rows",
-                    objectMapper.valueToTree(modelRows)
-            );
+            result.put("rows_fetched", execution.rows().size());
+            // Store the rows already fetched (bounded by max-query-rows); the prompt has a separate limit.
+            result.put("rows_captured", execution.rows().size());
+            result.put("model_row_limit", Math.max(1, maxToolResultRows));
+            result.put("cells_abbreviated", execution.cellsAbbreviated());
+            result.set("rows", objectMapper.valueToTree(execution.rows()));
 
             context.state().setSqlGenerated(execution.sql());
             context.state().setSqlResults(execution.rows());
             context.state().setSqlExecutionSuccess(true);
+            if ("QUERY_EXECUTION_FAILED".equals(context.state().getErrorCode())) context.state().setErrorCode(null);
             context.state().setSqlErrorMessage(null);
 
             return AgentToolResult.success(
@@ -122,10 +125,10 @@ public class ExecuteReadonlySqlTool implements AgentTool {
             context.state().setSqlExecutionSuccess(false);
             context.state().setSqlErrorMessage(exception.getMessage());
             context.state().setErrorCode("QUERY_EXECUTION_FAILED");
-            return AgentToolResult.failure(
+            return AgentToolResult.databaseFailure(
                     "SQL 执行被拒绝或失败：" + exception.getMessage(),
-                    "只读查询未执行",
-                    exception.getMessage()
+                    "只读查询未成功",
+                    exception
             );
         }
     }

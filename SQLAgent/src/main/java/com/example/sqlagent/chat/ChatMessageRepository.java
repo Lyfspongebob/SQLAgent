@@ -30,6 +30,9 @@ public interface ChatMessageRepository extends CrudRepository<ChatMessage, Long>
             @Param("userId") Long userId
     );
 
+    @Query("select count(m) from ChatMessage m where m.user.userId=:userId and m.session.id=:sessionId")
+    long countInSession(@Param("userId") Long userId, @Param("sessionId") Long sessionId);
+
     @Modifying(flushAutomatically = true)
     @Query("""
             delete from ChatMessage message
